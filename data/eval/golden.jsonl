@@ -1,0 +1,37 @@
+{"id": "pep8-indent", "question": "How many spaces should be used per indentation level?", "relevant_docs": ["pep-0008"], "expected_keywords": ["4 spaces"]}
+{"id": "pep8-tabs", "question": "Should I indent with tabs or spaces?", "relevant_docs": ["pep-0008"], "expected_keywords": ["spaces"]}
+{"id": "pep8-line-length", "question": "What is the maximum line length recommended by the style guide?", "relevant_docs": ["pep-0008"], "expected_keywords": ["79"]}
+{"id": "pep8-import-order", "question": "In what order should imports be grouped?", "relevant_docs": ["pep-0008"], "expected_keywords": ["standard library", "third party", "local"]}
+{"id": "pep8-class-names", "question": "What naming convention should class names follow?", "relevant_docs": ["pep-0008"], "expected_keywords": ["CapWords"]}
+{"id": "pep8-constants", "question": "How should module level constants be named?", "relevant_docs": ["pep-0008"], "expected_keywords": ["capital letters", "underscores"]}
+{"id": "pep8-none-compare", "question": "How should I compare a value to None?", "relevant_docs": ["pep-0008"], "expected_keywords": ["is not"]}
+{"id": "pep8-bare-except", "question": "When is a bare except clause acceptable?", "relevant_docs": ["pep-0008"], "expected_keywords": ["except"]}
+{"id": "zen-explicit", "question": "What does the Zen of Python say about explicit versus implicit?", "relevant_docs": ["pep-0020"], "expected_keywords": ["Explicit is better than implicit"]}
+{"id": "zen-errors", "question": "According to the Zen of Python, should errors pass silently?", "relevant_docs": ["pep-0020"], "expected_keywords": ["never pass silently"]}
+{"id": "doc-quotes", "question": "Which quotes should be used around docstrings?", "relevant_docs": ["pep-0257"], "expected_keywords": ["triple double quotes"]}
+{"id": "doc-one-line", "question": "How should a one-line docstring be phrased?", "relevant_docs": ["pep-0257"], "expected_keywords": ["phrase ending in a period"]}
+{"id": "with-protocol", "question": "Which methods make up the context management protocol used by the with statement?", "relevant_docs": ["pep-0343"], "expected_keywords": ["__enter__", "__exit__"]}
+{"id": "with-swallow", "question": "What happens to an exception in a with block when __exit__ returns true?", "relevant_docs": ["pep-0343"], "expected_keywords": ["swallowed"]}
+{"id": "fstring-prefix", "question": "What prefix marks a literal string interpolation (f-string)?", "relevant_docs": ["pep-0498"], "expected_keywords": ["'f'"]}
+{"id": "fstring-eval-time", "question": "When are the expressions inside an f-string evaluated?", "relevant_docs": ["pep-0498"], "expected_keywords": ["run time"]}
+{"id": "walrus-form", "question": "What is the syntax of an assignment expression?", "relevant_docs": ["pep-0572"], "expected_keywords": ["NAME := expr"]}
+{"id": "walrus-toplevel", "question": "Can an unparenthesized assignment expression be used at the top level of an expression statement?", "relevant_docs": ["pep-0572"], "expected_keywords": ["prohibited"]}
+{"id": "hints-module", "question": "Which module provides the building blocks for type hints?", "relevant_docs": ["pep-0484"], "expected_keywords": ["typing"]}
+{"id": "hints-stubs", "question": "What file extension do stub files use?", "relevant_docs": ["pep-0484"], "expected_keywords": [".pyi"]}
+{"id": "hints-init-return", "question": "What return annotation should __init__ have?", "relevant_docs": ["pep-0484"], "expected_keywords": ["None"]}
+{"id": "varann-storage", "question": "Where are variable annotations stored at module or class level?", "relevant_docs": ["pep-0526"], "expected_keywords": ["__annotations__"]}
+{"id": "varann-no-value", "question": "What happens if a variable annotation omits the initial value?", "relevant_docs": ["pep-0526"], "expected_keywords": ["uninitialized"]}
+{"id": "dc-decorator", "question": "Which decorator turns a class into a data class?", "relevant_docs": ["pep-0557"], "expected_keywords": ["dataclass"]}
+{"id": "dc-mutable-default", "question": "How do I give a dataclass field a mutable default value such as a list?", "relevant_docs": ["pep-0557"], "expected_keywords": ["default_factory"]}
+{"id": "dc-frozen", "question": "What error is raised when assigning to a field of a frozen dataclass?", "relevant_docs": ["pep-0557"], "expected_keywords": ["FrozenInstanceError"]}
+{"id": "generics-builtin", "question": "Is importing List and Dict from the typing module still recommended now that builtin collections are generic?", "relevant_docs": ["pep-0585"], "expected_keywords": ["deprecated"]}
+{"id": "match-subject", "question": "What does a match statement evaluate first?", "relevant_docs": ["pep-0634", "pep-0636"], "expected_keywords": ["subject"]}
+{"id": "match-wildcard", "question": "What does the wildcard pattern do in pattern matching?", "relevant_docs": ["pep-0634", "pep-0636"], "expected_keywords": ["always succeeds"]}
+{"id": "match-guard", "question": "How can a case clause in pattern matching add an extra condition?", "relevant_docs": ["pep-0634", "pep-0636"], "expected_keywords": ["guard", "if"]}
+{"id": "neg-k8s", "question": "How do I configure a Kubernetes ingress controller?", "answerable": false}
+{"id": "neg-capital", "question": "What is the capital of Australia?", "answerable": false}
+{"id": "neg-bundler", "question": "Which JavaScript bundler produces the smallest output?", "answerable": false}
+{"id": "neg-router", "question": "How do I reset my wifi router password?", "answerable": false}
+{"id": "neg-eiffel", "question": "In what year was the Eiffel Tower completed?", "answerable": false}
+{"id": "neg-gc", "question": "How does the garbage collector detect reference cycles?", "answerable": false}
+{"id": "neg-gil", "question": "When will the global interpreter lock be removed?", "answerable": false}

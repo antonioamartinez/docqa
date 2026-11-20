@@ -1,0 +1,152 @@
+"""Runs the golden set through the real service and aggregates retrieval and answer metrics."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+from pydantic import BaseModel
+
+from docqa.eval import metrics as m
+from docqa.eval.dataset import EvalCase, Thresholds
+from docqa.service import QAService
+
+RANK_DEPTH = 10
+
+
+class CaseResult(BaseModel):
+    id: str
+    answerable: bool
+    ranked_docs: list[str]
+    recall_at_1: float
+    recall_at_k: float
+    reciprocal_rank: float
+    abstained: bool
+    keyword_recall: float
+    citations: list[str]
+    relevant_citations: int
+    grounded: bool
+    coverage: float
+    latency_ms: float
+    answer: str
+
+
+class EvalReport(BaseModel):
+    retriever: str
+    generator: str
+    k: int
+    cases: int
+    answerable: int
+    unanswerable: int
+    recall_at_1: float
+    recall_at_k: float
+    mrr: float
+    keyword_recall: float
+    citation_precision: float
+    grounded_rate: float
+    false_abstention_rate: float
+    correct_abstention_rate: float
+    abstention_accuracy: float
+    latency_p50_ms: float
+    latency_p95_ms: float
+    results: list[CaseResult]
+
+    def failures(self, thresholds: Thresholds) -> list[str]:
+        out: list[str] = []
+        for name, minimum in thresholds.model_dump(exclude_none=True).items():
+            actual = float(getattr(self, name))
+            if actual < minimum:
+                out.append(f"{name}: {actual:.3f} < required {minimum:.3f}")
+        return out
+
+
+async def run_case(service: QAService, case: EvalCase, k: int) -> CaseResult:
+    hits = await service.search(case.question, RANK_DEPTH)
+    ranked = m.dedupe(h.chunk.doc_id for h in hits)
+    answer = await service.ask(case.question, k)
+    cited = [c.doc_id for c in answer.citations]
+    relevant = set(case.relevant_docs)
+    return CaseResult(
+        id=case.id,
+        answerable=case.answerable,
+        ranked_docs=ranked,
+        recall_at_1=m.recall_at_k(ranked, relevant, 1),
+        recall_at_k=m.recall_at_k(ranked, relevant, k),
+        reciprocal_rank=m.reciprocal_rank(ranked, relevant),
+        abstained=answer.abstained,
+        keyword_recall=0.0
+        if answer.abstained
+        else m.keyword_recall(answer.answer, case.expected_keywords),
+        citations=cited,
+        relevant_citations=sum(d in relevant for d in cited),
+        grounded=answer.grounded,
+        coverage=answer.coverage,
+        latency_ms=answer.latency_ms,
+        answer=answer.answer,
+    )
+
+
+async def run_eval(
+    service: QAService, cases: Sequence[EvalCase], *, k: int | None = None
+) -> EvalReport:
+    k = k or service.top_k
+    # Sequential on purpose: latency numbers stay comparable and a remote provider is not
+    # hit with a burst of parallel requests.
+    results = [await run_case(service, case, k) for case in cases]
+    ans = [r for r in results if r.answerable]
+    unans = [r for r in results if not r.answerable]
+    answered = [r for r in ans if not r.abstained]
+    total_citations = sum(len(r.citations) for r in answered)
+    relevant_citations = sum(r.relevant_citations for r in answered)
+    correct_decisions = sum(not r.abstained for r in ans) + sum(r.abstained for r in unans)
+    latencies = [r.latency_ms for r in results]
+
+    def r4(x: float) -> float:
+        return round(x, 4)
+
+    return EvalReport(
+        retriever=service.retriever.name,
+        generator=service.generator.name,
+        k=k,
+        cases=len(results),
+        answerable=len(ans),
+        unanswerable=len(unans),
+        recall_at_1=r4(m.mean([r.recall_at_1 for r in ans])),
+        recall_at_k=r4(m.mean([r.recall_at_k for r in ans])),
+        mrr=r4(m.mean([r.reciprocal_rank for r in ans])),
+        # Abstaining on an answerable question scores 0 here, so this also punishes timidity.
+        keyword_recall=r4(m.mean([r.keyword_recall for r in ans])),
+        citation_precision=r4(m.precision(relevant_citations, total_citations)),
+        grounded_rate=r4(m.mean([float(r.grounded) for r in answered])),
+        false_abstention_rate=r4(m.mean([float(r.abstained) for r in ans])),
+        correct_abstention_rate=r4(m.mean([float(r.abstained) for r in unans])),
+        abstention_accuracy=r4(m.precision(correct_decisions, len(results))),
+        latency_p50_ms=r4(m.percentile(latencies, 50)),
+        latency_p95_ms=r4(m.percentile(latencies, 95)),
+        results=results,
+    )
+
+
+SUMMARY_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("retriever", "retriever"),
+    ("generator", "generator"),
+    ("recall_at_1", "R@1"),
+    ("recall_at_k", "R@k"),
+    ("mrr", "MRR"),
+    ("keyword_recall", "keywords"),
+    ("citation_precision", "cite prec"),
+    ("abstention_accuracy", "abstain acc"),
+    ("latency_p50_ms", "p50 ms"),
+)
+
+
+def render_table(reports: Sequence[EvalReport]) -> str:
+    header = "| " + " | ".join(label for _, label in SUMMARY_COLUMNS) + " |"
+    rule = "|" + "|".join("---" for _ in SUMMARY_COLUMNS) + "|"
+    rows = []
+    for rep in reports:
+        cells = []
+        for field, _ in SUMMARY_COLUMNS:
+            value = getattr(rep, field)
+            cells.append(f"{value:.3f}" if isinstance(value, float) else str(value))
+        rows.append("| " + " | ".join(cells) + " |")
+    return "\n".join([header, rule, *rows])
