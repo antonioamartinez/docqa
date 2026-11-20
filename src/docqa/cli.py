@@ -1,0 +1,98 @@
+"""Command line entry point: `docqa serve`, `docqa ask`, `docqa eval`."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+
+from docqa.config import RetrieverKind, Settings
+
+RETRIEVERS: tuple[RetrieverKind, ...] = ("bm25", "dense", "hybrid")
+
+
+def _cmd_serve(args: argparse.Namespace) -> int:
+    import uvicorn
+
+    from docqa.api import create_app
+
+    uvicorn.run(create_app(Settings()), host=args.host, port=args.port)
+    return 0
+
+
+def _cmd_ask(args: argparse.Namespace) -> int:
+    from docqa.service import QAService
+
+    service = QAService.from_settings(Settings())
+    answer = asyncio.run(service.ask(args.question))
+    print(answer.model_dump_json(indent=2))
+    return 0
+
+
+def _cmd_eval(args: argparse.Namespace) -> int:
+    from docqa.eval.dataset import load_cases, load_thresholds
+    from docqa.eval.runner import EvalReport, render_table, run_eval
+    from docqa.service import QAService
+
+    base = Settings()
+    kinds: Sequence[RetrieverKind] = RETRIEVERS if args.retriever == "all" else (args.retriever,)
+    cases = load_cases(args.cases)
+
+    reports: list[EvalReport] = []
+    for kind in kinds:
+        service = QAService.from_settings(base.model_copy(update={"retriever": kind}))
+        reports.append(asyncio.run(run_eval(service, cases)))
+
+    print(f"{len(cases)} cases from {args.cases}\n")
+    print(render_table(reports))
+    if args.json:
+        args.json.write_text(
+            json.dumps([r.model_dump() for r in reports], indent=2), encoding="utf-8"
+        )
+        print(f"\nfull report written to {args.json}")
+
+    if not args.gate:
+        return 0
+    gated = next((r for r in reports if r.retriever == base.retriever), reports[0])
+    failures = gated.failures(load_thresholds(args.thresholds))
+    if failures:
+        print(f"\nGATE FAILED for retriever={gated.retriever}:", *failures, sep="\n  ")
+        return 1
+    print(f"\ngate passed for retriever={gated.retriever}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="docqa", description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    serve = sub.add_parser("serve", help="run the HTTP API")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8000)
+    serve.set_defaults(func=_cmd_serve)
+
+    ask = sub.add_parser("ask", help="answer one question and print the JSON result")
+    ask.add_argument("question")
+    ask.set_defaults(func=_cmd_ask)
+
+    ev = sub.add_parser("eval", help="score the service against the golden set")
+    ev.add_argument("--cases", type=Path, default=Path("data/eval/golden.jsonl"))
+    ev.add_argument("--thresholds", type=Path, default=Path("data/eval/thresholds.json"))
+    ev.add_argument("--retriever", choices=[*RETRIEVERS, "all"], default="all")
+    ev.add_argument("--json", type=Path, help="write the full per-case report here")
+    ev.add_argument("--gate", action="store_true", help="exit 1 if thresholds are not met")
+    ev.set_defaults(func=_cmd_eval)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    code: int = args.func(args)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

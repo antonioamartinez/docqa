@@ -1,0 +1,132 @@
+"""Orchestrates retrieve -> decide -> generate -> verify. Framework-free, so the API, the CLI
+and the evaluation harness all exercise exactly the same code path."""
+
+from __future__ import annotations
+
+import re
+import time
+from collections.abc import Sequence
+
+import anyio.to_thread
+
+from docqa.answer.base import NO_ANSWER, Generator, Passage
+from docqa.answer.factory import build_generator
+from docqa.config import Settings
+from docqa.corpus import chunk_corpus, load_corpus
+from docqa.models import Answer, Chunk, Citation, Document, ScoredChunk
+from docqa.retrieval.base import Retriever
+from docqa.retrieval.factory import build_retriever
+from docqa.retrieval.stats import TermStats
+
+_MARKER_RE = re.compile(r"\[(\d+)\]")
+
+
+class QAService:
+    def __init__(
+        self,
+        *,
+        documents: Sequence[Document],
+        retriever: Retriever,
+        generator: Generator,
+        stats: TermStats,
+        top_k: int = 4,
+        abstain_threshold: float = 0.5,
+    ) -> None:
+        self.documents = list(documents)
+        self.retriever = retriever
+        self.generator = generator
+        self.stats = stats
+        self.top_k = top_k
+        self.abstain_threshold = abstain_threshold
+
+    @classmethod
+    def from_settings(cls, settings: Settings, *, generator: Generator | None = None) -> QAService:
+        documents = load_corpus(settings.corpus_dir)
+        chunks = chunk_corpus(
+            documents, max_words=settings.chunk_words, overlap_words=settings.overlap_words
+        )
+        if not chunks:
+            raise ValueError(f"no indexable text found in {settings.corpus_dir}")
+        stats = TermStats(chunks)
+        return cls(
+            documents=documents,
+            retriever=build_retriever(settings.retriever, chunks, lsa_dim=settings.lsa_dim),
+            generator=generator or build_generator(settings, stats.idf),
+            stats=stats,
+            top_k=settings.top_k,
+            abstain_threshold=settings.abstain_threshold,
+        )
+
+    @property
+    def chunks(self) -> Sequence[Chunk]:
+        return self.retriever.chunks
+
+    async def search(self, query: str, k: int) -> list[ScoredChunk]:
+        # Ranking is CPU-bound numpy/dict work; keep it off the event loop.
+        return await anyio.to_thread.run_sync(self.retriever.search, query, k)
+
+    async def ask(self, question: str, k: int | None = None) -> Answer:
+        started = time.perf_counter()
+        hits = await self.search(question, k or self.top_k)
+        coverage = max(
+            (self.stats.coverage(question, h.chunk.index_text) for h in hits), default=0.0
+        )
+
+        def finish(**fields: object) -> Answer:
+            elapsed = (time.perf_counter() - started) * 1000
+            return Answer.model_validate(
+                {
+                    "question": question,
+                    "coverage": round(coverage, 4),
+                    "retriever": self.retriever.name,
+                    "generator": self.generator.name,
+                    "latency_ms": round(elapsed, 2),
+                    **fields,
+                }
+            )
+
+        # Abstain before calling the generator: cheaper, and no chance of a confident
+        # answer built on passages that do not mention the question's key terms.
+        if not hits or coverage < self.abstain_threshold:
+            return finish(answer=NO_ANSWER, abstained=True, grounded=False, citations=[])
+
+        passages = [Passage(number=i, chunk=h.chunk) for i, h in enumerate(hits, start=1)]
+        draft = await self.generator.generate(question, passages)
+        if draft.abstained:
+            return finish(answer=NO_ANSWER, abstained=True, grounded=False, citations=[])
+
+        citations, dropped = _resolve_citations(draft.text, passages)
+        return finish(
+            answer=draft.text,
+            abstained=False,
+            grounded=bool(citations) and not dropped,
+            citations=citations,
+            dropped_citations=dropped,
+        )
+
+
+def _resolve_citations(text: str, passages: Sequence[Passage]) -> tuple[list[Citation], list[int]]:
+    """Map [n] markers back to chunks. Markers with no matching passage are reported."""
+    by_number = {p.number: p.chunk for p in passages}
+    citations: list[Citation] = []
+    dropped: list[int] = []
+    seen: set[int] = set()
+    for match in _MARKER_RE.finditer(text):
+        n = int(match.group(1))
+        if n in seen:
+            continue
+        seen.add(n)
+        chunk = by_number.get(n)
+        if chunk is None:
+            dropped.append(n)
+            continue
+        citations.append(
+            Citation(
+                marker=n,
+                chunk_id=chunk.id,
+                doc_id=chunk.doc_id,
+                title=chunk.title,
+                section=chunk.section,
+            )
+        )
+    return citations, dropped
