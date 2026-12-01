@@ -10,6 +10,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 RetrieverKind = Literal["bm25", "dense", "hybrid"]
 GeneratorKind = Literal["extractive", "anthropic", "ollama"]
+RerankerKind = Literal["none", "cross-encoder"]
 
 
 class Settings(BaseSettings):
@@ -25,6 +26,12 @@ class Settings(BaseSettings):
     chunk_words: int = Field(default=160, ge=20)
     overlap_words: int = Field(default=30, ge=0)
     lsa_dim: int = Field(default=96, ge=2)
+
+    # Off by default: the cross-encoder needs the optional 'rerank' extra and a model download.
+    reranker: RerankerKind = "none"
+    rerank_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"
+    rerank_candidates: int = Field(default=20, ge=1, le=100)
+    rerank_cache_dir: Path | None = None
 
     anthropic_model: str = "claude-opus-5-5"
     anthropic_max_tokens: int = 1024

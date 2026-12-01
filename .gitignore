@@ -11,3 +11,5 @@ build/
 *.egg-info/
 eval-report.json
 .env
+.cache/
+rerank-*.json

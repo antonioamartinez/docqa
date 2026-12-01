@@ -18,6 +18,7 @@ dependencies = [
 
 [project.optional-dependencies]
 anthropic = ["anthropic>=2.10"]
+rerank = ["fastembed>=0.7"]
 
 [project.scripts]
 docqa = "docqa.cli:main"

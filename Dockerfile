@@ -8,12 +8,13 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
 
-# Dependencies first, so source edits do not invalidate this layer.
+# Dependencies first, so source edits do not invalidate this layer. The image leaves out the
+# optional reranker (onnxruntime plus a model download); add `--extra rerank` to include it.
 COPY pyproject.toml uv.lock README.md ./
-RUN uv sync --locked --no-dev --all-extras --no-install-project
+RUN uv sync --locked --no-dev --extra anthropic --no-install-project
 
 COPY src ./src
-RUN uv sync --locked --no-dev --all-extras --no-editable
+RUN uv sync --locked --no-dev --extra anthropic --no-editable
 
 # ---- runtime stage: no build tools, non-root user ----------------------------------
 FROM python:3.13-slim

@@ -15,7 +15,8 @@ from docqa.config import Settings
 from docqa.corpus import chunk_corpus, load_corpus
 from docqa.models import Answer, Chunk, Citation, Document, ScoredChunk
 from docqa.retrieval.base import Retriever
-from docqa.retrieval.factory import build_retriever
+from docqa.retrieval.factory import build_reranker, build_retriever, with_reranker
+from docqa.retrieval.rerank import Reranker
 from docqa.retrieval.stats import TermStats
 
 _MARKER_RE = re.compile(r"\[(\d+)\]")
@@ -40,7 +41,14 @@ class QAService:
         self.abstain_threshold = abstain_threshold
 
     @classmethod
-    def from_settings(cls, settings: Settings, *, generator: Generator | None = None) -> QAService:
+    def from_settings(
+        cls,
+        settings: Settings,
+        *,
+        generator: Generator | None = None,
+        reranker: Reranker | None = None,
+    ) -> QAService:
+        """Build the service from settings. `reranker` overrides `settings.reranker`."""
         documents = load_corpus(settings.corpus_dir)
         chunks = chunk_corpus(
             documents, max_words=settings.chunk_words, overlap_words=settings.overlap_words
@@ -48,9 +56,14 @@ class QAService:
         if not chunks:
             raise ValueError(f"no indexable text found in {settings.corpus_dir}")
         stats = TermStats(chunks)
+        retriever = with_reranker(
+            build_retriever(settings.retriever, chunks, lsa_dim=settings.lsa_dim),
+            reranker or build_reranker(settings),
+            candidates=settings.rerank_candidates,
+        )
         return cls(
             documents=documents,
-            retriever=build_retriever(settings.retriever, chunks, lsa_dim=settings.lsa_dim),
+            retriever=retriever,
             generator=generator or build_generator(settings, stats.idf),
             stats=stats,
             top_k=settings.top_k,

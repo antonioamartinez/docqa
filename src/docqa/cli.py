@@ -35,16 +35,23 @@ def _cmd_ask(args: argparse.Namespace) -> int:
 def _cmd_eval(args: argparse.Namespace) -> int:
     from docqa.eval.dataset import load_cases, load_thresholds
     from docqa.eval.runner import EvalReport, render_table, run_eval
+    from docqa.retrieval.factory import build_reranker
     from docqa.service import QAService
 
     base = Settings()
     kinds: Sequence[RetrieverKind] = RETRIEVERS if args.retriever == "all" else (args.retriever,)
     cases = load_cases(args.cases)
+    mode = args.rerank or ("on" if base.reranker != "none" else "off")
+    passes = {"off": (False,), "on": (True,), "both": (False, True)}[mode]
+    # One reranker for every pass, so the model loads once.
+    reranker = build_reranker(base.model_copy(update={"reranker": "cross-encoder"}))
 
     reports: list[EvalReport] = []
     for kind in kinds:
-        service = QAService.from_settings(base.model_copy(update={"retriever": kind}))
-        reports.append(asyncio.run(run_eval(service, cases)))
+        for rerank in passes:
+            settings = base.model_copy(update={"retriever": kind, "reranker": "none"})
+            service = QAService.from_settings(settings, reranker=reranker if rerank else None)
+            reports.append(asyncio.run(run_eval(service, cases)))
 
     print(f"{len(cases)} cases from {args.cases}\n")
     print(render_table(reports))
@@ -56,7 +63,8 @@ def _cmd_eval(args: argparse.Namespace) -> int:
 
     if not args.gate:
         return 0
-    gated = next((r for r in reports if r.retriever == base.retriever), reports[0])
+    wanted = base.retriever + ("+rerank" if base.reranker != "none" else "")
+    gated = next((r for r in reports if r.retriever == wanted), reports[0])
     failures = gated.failures(load_thresholds(args.thresholds))
     if failures:
         print(f"\nGATE FAILED for retriever={gated.retriever}:", *failures, sep="\n  ")
@@ -82,6 +90,12 @@ def build_parser() -> argparse.ArgumentParser:
     ev.add_argument("--cases", type=Path, default=Path("data/eval/golden.jsonl"))
     ev.add_argument("--thresholds", type=Path, default=Path("data/eval/thresholds.json"))
     ev.add_argument("--retriever", choices=[*RETRIEVERS, "all"], default="all")
+    ev.add_argument(
+        "--rerank",
+        choices=["off", "on", "both"],
+        help="score without the cross-encoder reranker, with it, or both "
+        "(default: on if DOCQA_RERANKER is set, else off)",
+    )
     ev.add_argument("--json", type=Path, help="write the full per-case report here")
     ev.add_argument("--gate", action="store_true", help="exit 1 if thresholds are not met")
     ev.set_defaults(func=_cmd_eval)
