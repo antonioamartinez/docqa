@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     # Off by default: the cross-encoder needs the optional 'rerank' extra and a model download.
     reranker: RerankerKind = "none"
     rerank_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"
-    rerank_candidates: int = Field(default=20, ge=1, le=100)
+    rerank_candidates: int = Field(default=10, ge=1, le=100)
     rerank_cache_dir: Path | None = None
 
     anthropic_model: str = "claude-opus-5-5"

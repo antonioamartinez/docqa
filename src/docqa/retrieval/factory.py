@@ -30,7 +30,7 @@ def build_reranker(settings: Settings) -> Reranker | None:
 
 
 def with_reranker(
-    retriever: Retriever, reranker: Reranker | None, *, candidates: int = 20
+    retriever: Retriever, reranker: Reranker | None, *, candidates: int = 10
 ) -> Retriever:
     if reranker is None:
         return retriever

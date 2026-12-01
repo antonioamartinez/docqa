@@ -78,9 +78,9 @@ jobs:
       - name: Hard set with and without reranking
         run: uv run docqa eval --cases data/eval/hard.jsonl --rerank both --json rerank-hard.json
 
-      - name: Hybrid with half the candidates (cost versus accuracy)
+      - name: Hybrid with twice the candidates (cost versus accuracy)
         env:
-          DOCQA_RERANK_CANDIDATES: "10"
+          DOCQA_RERANK_CANDIDATES: "20"
         run: |
           uv run docqa eval --retriever hybrid
           uv run docqa eval --retriever hybrid --cases data/eval/hard.jsonl

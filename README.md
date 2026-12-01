@@ -11,7 +11,7 @@ folder of Markdown, reStructuredText or plain text files and it works the same w
 
 The default configuration needs no API key, no model download and no network. Claude (via
 the official Anthropic SDK) and local models served by Ollama plug in through the same
-interface.
+interface, and an optional cross-encoder reranker can reorder what retrieval finds.
 
 ```text
 $ docqa ask "Which quotes should be used around docstrings?"
@@ -36,6 +36,7 @@ You need Python 3.12 or newer and [uv](https://docs.astral.sh/uv/).
 uv sync --all-extras          # create .venv from the lockfile
 uv run docqa serve            # API on http://127.0.0.1:8000, docs at /docs
 uv run docqa eval             # score all three retrievers on the golden set
+uv run docqa eval --rerank both   # the same, with and without the reranker
 uv run pytest                 # tests (no network, no keys)
 ```
 
@@ -46,6 +47,9 @@ docker build -t docqa .
 docker run -p 8000:8000 docqa
 ```
 
+The image leaves out the reranker and its ONNX runtime. Add `--extra rerank` to the two
+`uv sync` lines in the Dockerfile to include it.
+
 Configuration comes from environment variables with a `DOCQA_` prefix (see
 `src/docqa/config.py`). The ones you are likely to touch:
 
@@ -54,6 +58,8 @@ Configuration comes from environment variables with a `DOCQA_` prefix (see
 | `DOCQA_CORPUS_DIR` | `data/corpus` | Folder of `.md`, `.rst` or `.txt` files to index |
 | `DOCQA_RETRIEVER` | `hybrid` | `bm25`, `dense` or `hybrid` |
 | `DOCQA_GENERATOR` | `extractive` | `extractive`, `anthropic` or `ollama` |
+| `DOCQA_RERANKER` | `none` | `cross-encoder` reorders retrieval results (needs `uv sync --extra rerank`) |
+| `DOCQA_RERANK_CANDIDATES` | `10` | How many first-stage results the reranker rescores |
 | `DOCQA_ABSTAIN_THRESHOLD` | `0.5` | Minimum question coverage before the service will answer |
 | `DOCQA_ANTHROPIC_MODEL` | `claude-opus-5-5` | Used when the generator is `anthropic` (reads `ANTHROPIC_API_KEY`) |
 | `DOCQA_OLLAMA_URL` / `DOCQA_OLLAMA_MODEL` | `http://localhost:11434` / `llama3.2` | Used when the generator is `ollama` |
@@ -77,7 +83,10 @@ not a 500 with a stack trace.
 question
    |
    v
-retrieve top k chunks (BM25 + LSA, fused with reciprocal rank fusion)
+retrieve candidates (BM25 + LSA, fused with reciprocal rank fusion)
+   |
+   v
+optional: rerank the top 10 with a cross-encoder, keep the top k
    |
    v
 coverage check: do the passages contain the question's rare terms? -- no --> "I don't know"
@@ -183,6 +192,58 @@ reported in `dropped_citations`, and the answer is marked `grounded: false`. An 
 with no citations is also not grounded. Clients get a machine-readable signal for "the
 model went off script" instead of having to trust the text.
 
+### 4. Reranking earns its place on hard questions, and costs half a second
+
+A cross-encoder reads the question and a passage together and scores the pair, so it can
+tell that "the plus and minus signs" is about binary operators even when the passage never
+uses those words. It is too slow to score every chunk, so it only reorders the first
+stage's top candidates. `RerankingRetriever` wraps any retriever, and
+`CrossEncoderReranker` runs `ms-marco-MiniLM-L-6-v2` (about 80 MB) on CPU through
+fastembed's ONNX runtime. It is an optional extra and off by default. Tests use a fake
+reranker and a fake fastembed encoder; a separate CI job runs the real model against both
+evaluation sets and gates the reranked pipeline on the golden-set thresholds.
+
+The golden set could not judge this: hybrid already ranks the right PEP first for 29 of 30
+answerable questions. So I wrote `data/eval/hard.jsonl` before measuring anything: 24
+answerable questions that avoid the documents' own wording or sit between two PEPs
+(`ClassVar` lives in both PEP 526 and PEP 557), and 4 unanswerable ones about typing and
+standard library features the corpus does not cover (`TypedDict`, `ParamSpec`, `tomllib`).
+
+Results from CI (GitHub-hosted Ubuntu runner, hybrid first stage, extractive generator,
+`k = 4`). Latency is per question through `QAService.ask` and varies by about 20% between
+runs:
+
+| set | pipeline | R@1 | MRR | citation precision | abstention accuracy | p50 latency |
+|---|---|---|---|---|---|---|
+| golden (37) | hybrid | 0.967 | 0.967 | 0.976 | 1.000 | 1 to 2 ms |
+| golden (37) | + rerank top 10 | 0.967 | 0.967 | 0.977 | 1.000 | about 430 ms |
+| golden (37) | + rerank top 20 | 0.967 | 0.983 | 0.955 | 1.000 | 0.9 to 1.1 s |
+| hard (28) | hybrid | 0.792 | 0.875 | 0.875 | 0.536 | about 1 ms |
+| hard (28) | + rerank top 10 | 0.917 | 0.938 | 0.933 | 0.500 | about 490 ms |
+| hard (28) | + rerank top 20 | 0.917 | 0.938 | 0.875 | 0.500 | 0.9 to 1.1 s |
+
+What the numbers say:
+
+* **It fixes ranking on paraphrased questions.** On the hard set, three more of the 24
+  answerable questions get the right PEP first (R@1 0.792 to 0.917). BM25 and LSA both
+  reach 0.917 once reranked, so the reranker, not the first stage, sets the ceiling.
+* **It does nothing measurable on the golden set.** There is no headroom left there, and
+  with 20 candidates one citation got worse.
+* **It is hundreds of times slower.** Ten candidates cost roughly half a second per question
+  on a CI runner; twenty cost a second and bought nothing on the hard set. That is why the
+  default pool is 10. I chose that by looking at both sets, so the hard set is no longer a
+  clean held-out test for that one setting.
+* **It does not fix the real problem the hard set exposed.** The coverage check that
+  decides whether to answer is lexical: without reranking it refuses 13 of the 24
+  paraphrased answerable questions, and with reranking one more answer-or-refuse decision
+  goes wrong. Better ranking cannot help a check that counts shared words. The next step is
+  to use the cross-encoder's own score as the answerability signal, calibrated on questions
+  it was not tuned on.
+
+Reranking stays off by default for those reasons: for keyword-heavy technical questions
+the first stage is already right, and the gain on paraphrases is not yet worth half a
+second until abstention stops throwing those questions away.
+
 ## Engineering notes
 
 * **Typing:** `mypy --strict` passes on the package. Pydantic v2 models are the single
@@ -201,8 +262,9 @@ model went off script" instead of having to trust the text.
 ## Limitations and what I would do next
 
 * **The thresholds were tuned on the same 37 questions they gate.** The fixes above came
-  from reading failures on this set, so the numbers are optimistic. The next step is a
-  held-out test set written separately and scored only at release time.
+  from reading failures on this set, so the numbers are optimistic. The hard set was
+  written separately and is reported, not gated, but at 28 questions one case moves R@1 by
+  four points.
 * **Keyword recall undercounts correct answers.** "Assigning to fields will generate an
   exception" is right for the frozen dataclass question but misses the expected keyword
   `FrozenInstanceError`. An LLM judge with a small human-labelled calibration set would
@@ -226,12 +288,12 @@ src/docqa/
   api.py            FastAPI app factory and routes
   service.py        retrieve, decide, generate, verify
   corpus.py         loading and heading-aware chunking
-  retrieval/        BM25, LSA dense, hybrid (RRF), term statistics
+  retrieval/        BM25, LSA dense, hybrid (RRF), cross-encoder reranking, term statistics
   answer/           extractive, Anthropic and Ollama generators, prompt
   eval/             dataset schema, metrics, runner
   cli.py            docqa serve | ask | eval
 data/corpus/        sample documents (public domain PEPs)
-data/eval/          golden set and CI thresholds
+data/eval/          golden set, hard set and CI thresholds
 tests/              unit, API and evaluation tests with fake providers
 ```
 

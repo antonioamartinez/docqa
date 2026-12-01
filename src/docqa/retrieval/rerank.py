@@ -84,7 +84,7 @@ class RerankingRetriever:
     Returned scores are the reranker's, not the first stage's. Ties keep first-stage order.
     """
 
-    def __init__(self, base: Retriever, reranker: Reranker, *, candidates: int = 20) -> None:
+    def __init__(self, base: Retriever, reranker: Reranker, *, candidates: int = 10) -> None:
         if candidates < 1:
             raise ValueError("candidates must be at least 1")
         self.base = base
