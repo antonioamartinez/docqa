@@ -210,17 +210,17 @@ answerable questions that avoid the documents' own wording or sit between two PE
 standard library features the corpus does not cover (`TypedDict`, `ParamSpec`, `tomllib`).
 
 Results from CI (GitHub-hosted Ubuntu runner, hybrid first stage, extractive generator,
-`k = 4`). Latency is per question through `QAService.ask` and varies by about 20% between
-runs:
+`k = 4`). Latency is per question through `QAService.ask`; the ranges cover three CI runs,
+because shared runners vary a lot:
 
 | set | pipeline | R@1 | MRR | citation precision | abstention accuracy | p50 latency |
 |---|---|---|---|---|---|---|
 | golden (37) | hybrid | 0.967 | 0.967 | 0.976 | 1.000 | 1 to 2 ms |
-| golden (37) | + rerank top 10 | 0.967 | 0.967 | 0.977 | 1.000 | about 430 ms |
-| golden (37) | + rerank top 20 | 0.967 | 0.983 | 0.955 | 1.000 | 0.9 to 1.1 s |
+| golden (37) | + rerank top 10 | 0.967 | 0.967 | 0.977 | 1.000 | 0.4 s |
+| golden (37) | + rerank top 20 | 0.967 | 0.983 | 0.955 | 1.000 | 0.7 to 1.1 s |
 | hard (28) | hybrid | 0.792 | 0.875 | 0.875 | 0.536 | about 1 ms |
-| hard (28) | + rerank top 10 | 0.917 | 0.938 | 0.933 | 0.500 | about 490 ms |
-| hard (28) | + rerank top 20 | 0.917 | 0.938 | 0.875 | 0.500 | 0.9 to 1.1 s |
+| hard (28) | + rerank top 10 | 0.917 | 0.938 | 0.933 | 0.500 | 0.3 to 0.5 s |
+| hard (28) | + rerank top 20 | 0.917 | 0.938 | 0.875 | 0.500 | 0.7 to 1.1 s |
 
 What the numbers say:
 
@@ -229,8 +229,8 @@ What the numbers say:
   reach 0.917 once reranked, so the reranker, not the first stage, sets the ceiling.
 * **It does nothing measurable on the golden set.** There is no headroom left there, and
   with 20 candidates one citation got worse.
-* **It is hundreds of times slower.** Ten candidates cost roughly half a second per question
-  on a CI runner; twenty cost a second and bought nothing on the hard set. That is why the
+* **It is hundreds of times slower.** Ten candidates cost 0.3 to 0.5 seconds per question on
+  a CI runner; twenty cost up to a second and bought nothing on the hard set. That is why the
   default pool is 10. I chose that by looking at both sets, so the hard set is no longer a
   clean held-out test for that one setting.
 * **It does not fix the real problem the hard set exposed.** The coverage check that
