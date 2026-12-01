@@ -33,8 +33,9 @@ class Settings(BaseSettings):
     rerank_candidates: int = Field(default=10, ge=1, le=100)
     rerank_cache_dir: Path | None = None
     # With reranking on, answer only when the top passage's reranker score reaches this value.
-    # None keeps the word-coverage check. Chosen by `docqa calibrate` on a separate set.
-    rerank_threshold: float | None = None
+    # None keeps the word-coverage check. -0.7 is what `docqa calibrate` fitted on
+    # data/eval/calibration.jsonl, a set the reported evaluations do not include.
+    rerank_threshold: float | None = -0.7
 
     anthropic_model: str = "claude-opus-5-5"
     anthropic_max_tokens: int = 1024
