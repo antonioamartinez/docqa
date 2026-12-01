@@ -1,0 +1,32 @@
+{"id": "c-trailing-comma", "question": "When is a comma after the final element of a collection actually required?", "relevant_docs": ["pep-0008"], "expected_keywords": ["tuple"]}
+{"id": "c-encoding", "question": "Which character encoding should Python source code be saved in?", "relevant_docs": ["pep-0008"], "expected_keywords": ["UTF-8"]}
+{"id": "c-paren-space", "question": "Should there be a space right after an opening bracket?", "relevant_docs": ["pep-0008"], "expected_keywords": ["Immediately inside"]}
+{"id": "c-lambda-name", "question": "Is binding an anonymous function to a variable name better than writing a def?", "relevant_docs": ["pep-0008"], "expected_keywords": ["def"]}
+{"id": "c-zen-hidden", "question": "How can I print the Python design aphorisms from inside the interpreter?", "relevant_docs": ["pep-0020"], "expected_keywords": ["import this"]}
+{"id": "c-zen-count", "question": "How many of the guiding principles were actually written down?", "relevant_docs": ["pep-0020"], "expected_keywords": ["19"]}
+{"id": "c-callable", "question": "How do I annotate a parameter that should be a callback taking an int and returning nothing?", "relevant_docs": ["pep-0484"], "expected_keywords": ["Callable"]}
+{"id": "c-bound", "question": "How do I restrict a generic type parameter to subclasses of a particular base class?", "relevant_docs": ["pep-0484"], "expected_keywords": ["bound"]}
+{"id": "c-overload", "question": "How can I describe a function whose return type depends on which argument types it gets?", "relevant_docs": ["pep-0484"], "expected_keywords": ["overload"]}
+{"id": "c-ignore", "question": "How do I silence the type checker on one specific line?", "relevant_docs": ["pep-0484"], "expected_keywords": ["type: ignore"]}
+{"id": "c-format-spec", "question": "Can I control width and precision of values inside an interpolated string?", "relevant_docs": ["pep-0498"], "expected_keywords": ["format specifier"]}
+{"id": "c-local-ann", "question": "Does annotating a variable inside a function body have any runtime effect?", "relevant_docs": ["pep-0526"], "expected_keywords": ["local"]}
+{"id": "c-repr-false", "question": "How do I keep one attribute out of the automatically generated string representation of a data class?", "relevant_docs": ["pep-0557"], "expected_keywords": ["repr=False"]}
+{"id": "c-hash", "question": "How do I make instances of a data class usable as dictionary keys?", "relevant_docs": ["pep-0557"], "expected_keywords": ["__hash__"]}
+{"id": "c-dc-inherit", "question": "How are fields collected when a data class derives from another data class?", "relevant_docs": ["pep-0557"], "expected_keywords": ["base class"]}
+{"id": "c-generic-version", "question": "From which release can builtin containers be subscripted directly in annotations?", "relevant_docs": ["pep-0585"], "expected_keywords": ["3.9"]}
+{"id": "c-star-rest", "question": "In a case clause, how do I collect the remaining elements of a sequence into one name?", "relevant_docs": ["pep-0634", "pep-0636"], "expected_keywords": ["*rest"]}
+{"id": "c-enum-case", "question": "How do I compare the subject against members of an enumeration in a case clause?", "relevant_docs": ["pep-0634", "pep-0636"], "expected_keywords": ["Color"]}
+{"id": "c-cm-stdlib", "question": "Which standard library objects can be used directly as resource managers in a with block?", "relevant_docs": ["pep-0343"], "expected_keywords": ["lock"]}
+{"id": "c-walrus-if", "question": "Can I capture the result of a regex search inside an if condition and reuse it in the body?", "relevant_docs": ["pep-0572"], "expected_keywords": [":="]}
+{"id": "c-neg-protocol", "question": "How do I declare a Protocol class so that structural subtyping works with the type checker?", "answerable": false}
+{"id": "c-neg-override", "question": "What does the @override decorator check when a subclass redefines a method?", "answerable": false}
+{"id": "c-neg-self", "question": "How do I annotate a method that returns an instance of its own class using the Self type?", "answerable": false}
+{"id": "c-neg-literal", "question": "How do I restrict a parameter to a fixed set of strings with Literal types?", "answerable": false}
+{"id": "c-neg-kw-only", "question": "How do I make every data class field keyword-only with the kw_only flag?", "answerable": false}
+{"id": "c-neg-black", "question": "What default line length does the Black formatter enforce?", "answerable": false}
+{"id": "c-neg-isort", "question": "How do I configure isort to sort imports automatically?", "answerable": false}
+{"id": "c-neg-asyncio", "question": "How do I start the event loop and run a coroutine with asyncio.run?", "answerable": false}
+{"id": "c-neg-pep695", "question": "How do I declare type parameters with brackets directly in a class statement like class Box[T]?", "answerable": false}
+{"id": "c-neg-typeguard", "question": "How does a TypeGuard return type narrow a variable after a function call?", "answerable": false}
+{"id": "c-neg-annotated", "question": "How do I attach extra metadata to a type hint with Annotated?", "answerable": false}
+{"id": "c-neg-pyproject", "question": "Which table in pyproject.toml declares a package's build backend?", "answerable": false}

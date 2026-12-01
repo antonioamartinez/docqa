@@ -73,6 +73,33 @@ def _cmd_eval(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_calibrate(args: argparse.Namespace) -> int:
+    from docqa.eval.calibrate import choose_threshold, collect
+    from docqa.eval.dataset import load_cases
+    from docqa.retrieval.factory import build_reranker
+    from docqa.service import QAService
+
+    base = Settings()
+    # Thresholds off while measuring, so every question is scored the same way.
+    settings = base.model_copy(update={"reranker": "cross-encoder", "rerank_threshold": None})
+    service = QAService.from_settings(settings, reranker=build_reranker(settings))
+    cases = load_cases(args.cases)
+    points = asyncio.run(collect(service, cases))
+
+    print(f"{len(points)} of {len(cases)} cases from {args.cases}\n")
+    print("| case | answerable | reranker score | coverage |\n|---|---|---|---|")
+    for p in sorted(points, key=lambda p: p.relevance):
+        print(f"| {p.id} | {p.answerable} | {p.relevance:.3f} | {p.coverage:.3f} |")
+
+    labels = [p.answerable for p in points]
+    best = choose_threshold([p.relevance for p in points], labels)
+    lexical = sum((p.coverage >= base.abstain_threshold) == p.answerable for p in points)
+    print(f"\nword coverage >= {base.abstain_threshold}: accuracy {lexical / len(points):.4f}")
+    print(f"reranker score >= {best.value}: accuracy {best.accuracy:.4f}")
+    print(f"suggested setting: DOCQA_RERANK_THRESHOLD={best.value}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="docqa", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -99,6 +126,12 @@ def build_parser() -> argparse.ArgumentParser:
     ev.add_argument("--json", type=Path, help="write the full per-case report here")
     ev.add_argument("--gate", action="store_true", help="exit 1 if thresholds are not met")
     ev.set_defaults(func=_cmd_eval)
+
+    cal = sub.add_parser(
+        "calibrate", help="fit the reranker score threshold for answering (needs the reranker)"
+    )
+    cal.add_argument("--cases", type=Path, default=Path("data/eval/calibration.jsonl"))
+    cal.set_defaults(func=_cmd_calibrate)
     return parser
 
 

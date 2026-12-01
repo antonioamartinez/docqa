@@ -206,3 +206,66 @@ def test_cli_gate_checks_the_reranked_pipeline_when_enabled(
     out = capsys.readouterr().out
     assert "| hybrid |" not in out  # DOCQA_RERANKER turns reranking on by default
     assert "gate passed for retriever=hybrid+rerank" in out
+
+
+def test_choose_threshold_picks_the_widest_clean_gap():
+    from docqa.eval.calibrate import choose_threshold
+
+    best = choose_threshold([-5.0, -4.0, 2.0, 6.0], [False, False, True, True])
+    assert best.value == pytest.approx(-1.0)
+    assert best.accuracy == 1.0
+
+
+def test_choose_threshold_handles_overlap_and_bad_input():
+    from docqa.eval.calibrate import choose_threshold
+
+    best = choose_threshold([1.0, 2.0, 3.0, 4.0], [False, True, False, True])
+    assert best.accuracy == 0.75
+    assert choose_threshold([1.0], [True]).value < 1.0  # answer everything
+    with pytest.raises(ValueError, match="one label"):
+        choose_threshold([1.0], [])
+
+
+async def test_relevance_threshold_decides_when_reranking(settings):
+    question = "How often should I descale the kettle?"
+    reranker = KeywordReranker("kettle")
+    service = QAService.from_settings(settings, generator=FakeGenerator(), reranker=reranker)
+
+    service.relevance_threshold = 1.0
+    answer = await service.ask(question)
+    assert not answer.abstained
+    assert answer.relevance is not None
+    assert answer.relevance >= 1.0
+
+    service.relevance_threshold = 100.0
+    assert (await service.ask(question)).abstained
+
+    # A high reranker score answers even a question the word check would refuse.
+    service.relevance_threshold = 1.0
+    answer = await service.ask("When do I clean the boiling vessel?")
+    assert answer.coverage < service.abstain_threshold
+    assert answer.relevance is not None
+    assert answer.relevance >= 1.0
+    assert not answer.abstained
+
+
+async def test_without_reranking_the_word_check_still_decides(service):
+    service.relevance_threshold = -100.0  # ignored: scores are not reranker scores
+    answer = await service.ask("What is the airspeed of a zeppelin?")
+    assert answer.relevance is None
+    assert answer.abstained
+
+
+@pytest.mark.usefixtures("fake_cli_reranker")
+def test_cli_calibrate_prints_a_threshold(cases_file, capsys):
+    assert main(["calibrate", "--cases", str(cases_file)]) == 0
+    out = capsys.readouterr().out
+    assert "| k | True |" in out
+    assert "DOCQA_RERANK_THRESHOLD=" in out
+
+
+async def test_calibrate_requires_reranking(service):
+    from docqa.eval.calibrate import collect
+
+    with pytest.raises(ValueError, match="reranking"):
+        await collect(service, [])

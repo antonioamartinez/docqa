@@ -72,6 +72,9 @@ jobs:
           path: .cache/fastembed
           key: fastembed-Xenova-ms-marco-MiniLM-L-6-v2
 
+      - name: Fit the answer threshold on the calibration set
+        run: uv run docqa calibrate
+
       - name: Golden set with and without reranking (gates the reranked pipeline)
         run: uv run docqa eval --rerank both --gate --json rerank-golden.json
 

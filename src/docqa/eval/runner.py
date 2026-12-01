@@ -26,6 +26,7 @@ class CaseResult(BaseModel):
     relevant_citations: int
     grounded: bool
     coverage: float
+    relevance: float | None
     latency_ms: float
     answer: str
 
@@ -80,6 +81,7 @@ async def run_case(service: QAService, case: EvalCase, k: int) -> CaseResult:
         relevant_citations=sum(d in relevant for d in cited),
         grounded=answer.grounded,
         coverage=answer.coverage,
+        relevance=answer.relevance,
         latency_ms=answer.latency_ms,
         answer=answer.answer,
     )

@@ -16,7 +16,7 @@ from docqa.corpus import chunk_corpus, load_corpus
 from docqa.models import Answer, Chunk, Citation, Document, ScoredChunk
 from docqa.retrieval.base import Retriever
 from docqa.retrieval.factory import build_reranker, build_retriever, with_reranker
-from docqa.retrieval.rerank import Reranker
+from docqa.retrieval.rerank import Reranker, RerankingRetriever
 from docqa.retrieval.stats import TermStats
 
 _MARKER_RE = re.compile(r"\[(\d+)\]")
@@ -32,6 +32,7 @@ class QAService:
         stats: TermStats,
         top_k: int = 4,
         abstain_threshold: float = 0.5,
+        relevance_threshold: float | None = None,
     ) -> None:
         self.documents = list(documents)
         self.retriever = retriever
@@ -39,6 +40,8 @@ class QAService:
         self.stats = stats
         self.top_k = top_k
         self.abstain_threshold = abstain_threshold
+        # Used only when the retriever is a RerankingRetriever.
+        self.relevance_threshold = relevance_threshold
 
     @classmethod
     def from_settings(
@@ -56,9 +59,10 @@ class QAService:
         if not chunks:
             raise ValueError(f"no indexable text found in {settings.corpus_dir}")
         stats = TermStats(chunks)
+        reranker = reranker or build_reranker(settings)
         retriever = with_reranker(
             build_retriever(settings.retriever, chunks, lsa_dim=settings.lsa_dim),
-            reranker or build_reranker(settings),
+            reranker,
             candidates=settings.rerank_candidates,
         )
         return cls(
@@ -68,6 +72,7 @@ class QAService:
             stats=stats,
             top_k=settings.top_k,
             abstain_threshold=settings.abstain_threshold,
+            relevance_threshold=settings.rerank_threshold,
         )
 
     @property
@@ -84,6 +89,13 @@ class QAService:
         coverage = max(
             (self.stats.coverage(question, h.chunk.index_text) for h in hits), default=0.0
         )
+        # A reranker scores the question and passage together, so its top score is a direct
+        # relevance signal. Other retrievers' scores are not comparable across questions.
+        relevance = (
+            round(max(h.score for h in hits), 4)
+            if hits and isinstance(self.retriever, RerankingRetriever)
+            else None
+        )
 
         def finish(**fields: object) -> Answer:
             elapsed = (time.perf_counter() - started) * 1000
@@ -91,6 +103,7 @@ class QAService:
                 {
                     "question": question,
                     "coverage": round(coverage, 4),
+                    "relevance": relevance,
                     "retriever": self.retriever.name,
                     "generator": self.generator.name,
                     "latency_ms": round(elapsed, 2),
@@ -99,8 +112,13 @@ class QAService:
             )
 
         # Abstain before calling the generator: cheaper, and no chance of a confident
-        # answer built on passages that do not mention the question's key terms.
-        if not hits or coverage < self.abstain_threshold:
+        # answer built on passages that do not support the question. With a reranker and a
+        # calibrated threshold, its score decides; otherwise the word-coverage check does.
+        if relevance is not None and self.relevance_threshold is not None:
+            supported = relevance >= self.relevance_threshold
+        else:
+            supported = coverage >= self.abstain_threshold
+        if not hits or not supported:
             return finish(answer=NO_ANSWER, abstained=True, grounded=False, citations=[])
 
         passages = [Passage(number=i, chunk=h.chunk) for i, h in enumerate(hits, start=1)]

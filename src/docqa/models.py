@@ -84,6 +84,9 @@ class Answer(BaseModel):
         description="Markers the generator emitted that did not match any retrieved passage.",
     )
     coverage: float = Field(description="IDF-weighted share of question terms found in top hit.")
+    relevance: float | None = Field(
+        default=None, description="Reranker score of the top passage, when reranking is on."
+    )
     retriever: str
     generator: str
     latency_ms: float

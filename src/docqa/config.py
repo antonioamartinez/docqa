@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     rerank_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"
     rerank_candidates: int = Field(default=10, ge=1, le=100)
     rerank_cache_dir: Path | None = None
+    # With reranking on, answer only when the top passage's reranker score reaches this value.
+    # None keeps the word-coverage check. Chosen by `docqa calibrate` on a separate set.
+    rerank_threshold: float | None = None
 
     anthropic_model: str = "claude-opus-5-5"
     anthropic_max_tokens: int = 1024
