@@ -137,6 +137,8 @@ SUMMARY_COLUMNS: tuple[tuple[str, str], ...] = (
     ("keyword_recall", "keywords"),
     ("citation_precision", "cite prec"),
     ("abstention_accuracy", "abstain acc"),
+    ("false_abstention_rate", "refused answerable"),
+    ("correct_abstention_rate", "refused unanswerable"),
     ("latency_p50_ms", "p50 ms"),
 )
 
