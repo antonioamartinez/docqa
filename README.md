@@ -37,6 +37,7 @@ uv sync --all-extras          # create .venv from the lockfile
 uv run docqa serve            # API on http://127.0.0.1:8000, docs at /docs
 uv run docqa eval             # score all three retrievers on the golden set
 uv run docqa eval --rerank both   # the same, with and without the reranker
+uv run docqa calibrate        # fit the reranker's answer threshold
 uv run pytest                 # tests (no network, no keys)
 ```
 
@@ -60,6 +61,7 @@ Configuration comes from environment variables with a `DOCQA_` prefix (see
 | `DOCQA_GENERATOR` | `extractive` | `extractive`, `anthropic` or `ollama` |
 | `DOCQA_RERANKER` | `none` | `cross-encoder` reorders retrieval results (needs `uv sync --extra rerank`) |
 | `DOCQA_RERANK_CANDIDATES` | `10` | How many first-stage results the reranker rescores |
+| `DOCQA_RERANK_THRESHOLD` | `-0.7` | With reranking on, answer only above this reranker score; fit it with `docqa calibrate` |
 | `DOCQA_ABSTAIN_THRESHOLD` | `0.5` | Minimum question coverage before the service will answer |
 | `DOCQA_ANTHROPIC_MODEL` | `claude-opus-5-5` | Used when the generator is `anthropic` (reads `ANTHROPIC_API_KEY`) |
 | `DOCQA_OLLAMA_URL` / `DOCQA_OLLAMA_MODEL` | `http://localhost:11434` / `llama3.2` | Used when the generator is `ollama` |
@@ -89,7 +91,8 @@ retrieve candidates (BM25 + LSA, fused with reciprocal rank fusion)
 optional: rerank the top 10 with a cross-encoder, keep the top k
    |
    v
-coverage check: do the passages contain the question's rare terms? -- no --> "I don't know"
+answer check: reranker score above threshold (if reranking), else the passages
+contain the question's rare terms? -- no --> "I don't know"
    | yes
    v
 generator writes an answer with [n] citations (extractive, Claude or Ollama)
@@ -185,6 +188,8 @@ share common words, while real questions score 0.57 and above. Below the thresho
 the service says "I don't know" without calling the generator at all. That is cheaper when
 the generator is a paid API, and it removes the most common way a retrieval system
 embarrasses itself: a fluent answer built on passages that never mention the subject.
+The check counts words, so it also refuses questions phrased in other words than the
+documents use; section 4 measures that and replaces it when reranking is on.
 
 After generation, every `[n]` marker is mapped back to the passage it names. Markers that
 point at a passage the generator was never given are removed from the citation list,
@@ -192,16 +197,16 @@ reported in `dropped_citations`, and the answer is marked `grounded: false`. An 
 with no citations is also not grounded. Clients get a machine-readable signal for "the
 model went off script" instead of having to trust the text.
 
-### 4. Reranking earns its place on hard questions, and costs half a second
+### 4. Reranking fixes hard questions, and its score is a better reason to answer
 
 A cross-encoder reads the question and a passage together and scores the pair, so it can
 tell that "the plus and minus signs" is about binary operators even when the passage never
 uses those words. It is too slow to score every chunk, so it only reorders the first
-stage's top candidates. `RerankingRetriever` wraps any retriever, and
+stage's top 10 candidates. `RerankingRetriever` wraps any retriever, and
 `CrossEncoderReranker` runs `ms-marco-MiniLM-L-6-v2` (about 80 MB) on CPU through
 fastembed's ONNX runtime. It is an optional extra and off by default. Tests use a fake
-reranker and a fake fastembed encoder; a separate CI job runs the real model against both
-evaluation sets and gates the reranked pipeline on the golden-set thresholds.
+reranker and a fake fastembed encoder; a separate CI job runs the real model and gates the
+reranked pipeline on the golden-set thresholds.
 
 The golden set could not judge this: hybrid already ranks the right PEP first for 29 of 30
 answerable questions. So I wrote `data/eval/hard.jsonl` before measuring anything: 24
@@ -209,40 +214,60 @@ answerable questions that avoid the documents' own wording or sit between two PE
 (`ClassVar` lives in both PEP 526 and PEP 557), and 4 unanswerable ones about typing and
 standard library features the corpus does not cover (`TypedDict`, `ParamSpec`, `tomllib`).
 
-Results from CI (GitHub-hosted Ubuntu runner, hybrid first stage, extractive generator,
-`k = 4`). Latency is per question through `QAService.ask`; the ranges cover three CI runs,
-because shared runners vary a lot:
+**The first result was half a win.** Reranking moved the right PEP to the top for three
+more hard questions, but the word-coverage check from section 3 still refused 13 of the 24,
+because a reworded question shares few words with its answer. Better ranking cannot help a
+check that counts shared words.
 
-| set | pipeline | R@1 | MRR | citation precision | abstention accuracy | p50 latency |
-|---|---|---|---|---|---|---|
-| golden (37) | hybrid | 0.967 | 0.967 | 0.976 | 1.000 | 1 to 2 ms |
-| golden (37) | + rerank top 10 | 0.967 | 0.967 | 0.977 | 1.000 | 0.4 s |
-| golden (37) | + rerank top 20 | 0.967 | 0.983 | 0.955 | 1.000 | 0.7 to 1.1 s |
-| hard (28) | hybrid | 0.792 | 0.875 | 0.875 | 0.536 | about 1 ms |
-| hard (28) | + rerank top 10 | 0.917 | 0.938 | 0.933 | 0.500 | 0.3 to 0.5 s |
-| hard (28) | + rerank top 20 | 0.917 | 0.938 | 0.875 | 0.500 | 0.7 to 1.1 s |
+**So with reranking on, the reranker's score decides.** The service answers when the best
+passage scores at least `DOCQA_RERANK_THRESHOLD` (default -0.7) and keeps the coverage check
+when reranking is off. The threshold comes from a third question set,
+`data/eval/calibration.jsonl` (20 answerable, 12 near-miss unanswerable), that the
+reported numbers never touch. `docqa calibrate` scores it and picks the single cut that
+best separates the two groups, preferring the widest gap on ties. On those 32 questions
+the cut is right 72% of the time, against 66% for the coverage check. Rules that also use
+coverage reached 81% there, but fitting a second number to 32 questions mostly fits noise,
+so the one-number rule ships. CI reruns the calibration on every push.
+
+Results from CI (GitHub-hosted Ubuntu runner, hybrid first stage, extractive generator,
+`k = 4`). Latency is per question through `QAService.ask`; the ranges cover several CI
+runs, because shared runners vary a lot:
+
+| set | pipeline | R@1 | MRR | keyword recall | citation precision | abstention accuracy | p50 latency |
+|---|---|---|---|---|---|---|---|
+| golden (37) | hybrid, coverage check | 0.967 | 0.967 | 0.733 | 0.976 | 1.000 | 1 to 2 ms |
+| golden (37) | + rerank, coverage check | 0.967 | 0.967 | 0.767 | 0.977 | 1.000 | 0.3 to 0.5 s |
+| golden (37) | + rerank, score check (default) | 0.967 | 0.967 | 0.767 | 0.977 | 1.000 | 0.3 to 0.5 s |
+| hard (28) | hybrid, coverage check | 0.792 | 0.875 | 0.292 | 0.875 | 0.536 | about 1 ms |
+| hard (28) | + rerank, coverage check | 0.917 | 0.938 | 0.250 | 0.933 | 0.500 | 0.3 to 0.5 s |
+| hard (28) | + rerank, score check (default) | 0.917 | 0.938 | 0.333 | 0.867 | 0.786 | 0.3 to 0.5 s |
 
 What the numbers say:
 
-* **It fixes ranking on paraphrased questions.** On the hard set, three more of the 24
-  answerable questions get the right PEP first (R@1 0.792 to 0.917). BM25 and LSA both
-  reach 0.917 once reranked, so the reranker, not the first stage, sets the ceiling.
-* **It does nothing measurable on the golden set.** There is no headroom left there, and
-  with 20 candidates one citation got worse.
-* **It is hundreds of times slower.** Ten candidates cost 0.3 to 0.5 seconds per question on
-  a CI runner; twenty cost up to a second and bought nothing on the hard set. That is why the
-  default pool is 10. I chose that by looking at both sets, so the hard set is no longer a
-  clean held-out test for that one setting.
-* **It does not fix the real problem the hard set exposed.** The coverage check that
-  decides whether to answer is lexical: without reranking it refuses 13 of the 24
-  paraphrased answerable questions, and with reranking one more answer-or-refuse decision
-  goes wrong. Better ranking cannot help a check that counts shared words. The next step is
-  to use the cross-encoder's own score as the answerability signal, calibrated on questions
-  it was not tuned on.
+* **Ranking:** on the hard set three more of the 24 answerable questions get the right PEP
+  first (R@1 0.792 to 0.917). BM25 and LSA both reach 0.917 once reranked, so the reranker,
+  not the first stage, sets the ceiling. The golden set has no headroom and does not move.
+* **Answering:** the score check cuts refusals of answerable hard questions from 13 of 24
+  to 6, and still refuses all 4 unanswerable ones there and all 7 in the golden set.
+  Keyword recall on the hard set rises from 0.292 to 0.333.
+* **The cost of answering more:** citation precision on the hard set drops from 0.933 (the
+  reranked pipeline with the coverage check) to 0.867: some of the newly answered questions
+  also cite passages from PEPs that do not answer them.
+* **Near-miss questions are the weak spot.** The test sets hold only 11 unanswerable
+  questions, all refused. The calibration set is harsher: 4 of its 12 near-misses score
+  above the threshold, among them "the Self type" (7.8) and "the @override decorator"
+  (3.7). Both are typing features this corpus never covers, but the cross-encoder sees
+  passages about annotating methods and rates them relevant. Telling "on topic" from
+  "answers the question" needs more than one score; an LLM generator that may abstain is
+  the next thing to measure here.
+* **Latency:** ten candidates cost 0.3 to 0.5 seconds per question on a CI runner, hundreds
+  of times the first stage. Twenty candidates cost up to a second and gave the same hard-set
+  ranking, so the pool is 10. I chose that by looking at both sets, so the hard set is no
+  longer a clean held-out test for that one setting.
 
-Reranking stays off by default for those reasons: for keyword-heavy technical questions
-the first stage is already right, and the gain on paraphrases is not yet worth half a
-second until abstention stops throwing those questions away.
+Reranking stays off by default: keyword-heavy technical questions are already ranked
+correctly, and half a second per question is a real cost. Turn it on
+(`DOCQA_RERANKER=cross-encoder`) when users phrase questions in their own words.
 
 ## Engineering notes
 
@@ -269,9 +294,10 @@ second until abstention stops throwing those questions away.
   exception" is right for the frozen dataclass question but misses the expected keyword
   `FrozenInstanceError`. An LLM judge with a small human-labelled calibration set would
   measure correctness better, at a cost per run.
-* **The abstention margin is narrow.** The highest scoring unanswerable question sits at
-  0.47 coverage and the lowest answerable one at 0.57. A larger set of hard negatives would
-  show whether 0.5 holds up.
+* **Neither answer check separates cleanly.** The coverage check refuses reworded
+  questions, and the reranker score answers some near-miss questions (section 4). The
+  calibration set has 32 questions, so the -0.7 threshold is a rough fit; a few hundred
+  labelled questions would pin it down.
 * **The extractive generator cannot synthesize.** It quotes; it does not combine two
   passages into one sentence. That is the job of the LLM providers, which I have not yet
   scored against the golden set because doing so costs API calls (Claude) or a local GPU
@@ -290,10 +316,10 @@ src/docqa/
   corpus.py         loading and heading-aware chunking
   retrieval/        BM25, LSA dense, hybrid (RRF), cross-encoder reranking, term statistics
   answer/           extractive, Anthropic and Ollama generators, prompt
-  eval/             dataset schema, metrics, runner
+  eval/             dataset schema, metrics, runner, threshold calibration
   cli.py            docqa serve | ask | eval
 data/corpus/        sample documents (public domain PEPs)
-data/eval/          golden set, hard set and CI thresholds
+data/eval/          golden, hard and calibration sets, CI thresholds
 tests/              unit, API and evaluation tests with fake providers
 ```
 
