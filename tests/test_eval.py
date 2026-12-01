@@ -72,6 +72,14 @@ def test_bundled_golden_set_loads():
     assert any(not c.answerable for c in cases)
 
 
+def test_bundled_hard_set_loads():
+    cases = load_cases(REPO_ROOT / "data" / "eval" / "hard.jsonl")
+    golden = load_cases(REPO_ROOT / "data" / "eval" / "golden.jsonl")
+    assert len(cases) >= 25
+    assert any(not c.answerable for c in cases)
+    assert not {c.id for c in cases} & {c.id for c in golden}
+
+
 def test_cli_gate_passes_on_bundled_corpus(monkeypatch, capsys):
     """The same gate CI runs, executed as a test so a regression fails locally too."""
     monkeypatch.chdir(REPO_ROOT)

@@ -1,0 +1,28 @@
+{"id": "h-binop-break", "question": "When a long arithmetic expression wraps onto several lines, should the plus and minus signs end a line or start the next one?", "relevant_docs": ["pep-0008"], "expected_keywords": ["before"]}
+{"id": "h-consistency", "question": "Is it ever acceptable to ignore the style guide's own advice?", "relevant_docs": ["pep-0008"], "expected_keywords": ["consistency"]}
+{"id": "h-typevar-names", "question": "How should the names of generic type parameters such as T be spelled?", "relevant_docs": ["pep-0008"], "expected_keywords": ["CapWords"]}
+{"id": "h-mangling", "question": "How can a class keep its attribute from clashing with an attribute of the same name in a subclass?", "relevant_docs": ["pep-0008"], "expected_keywords": ["name mangling"]}
+{"id": "h-noreturn", "question": "How do I annotate a function that always raises and never comes back to the caller?", "relevant_docs": ["pep-0484"], "expected_keywords": ["NoReturn"]}
+{"id": "h-cast", "question": "How can I tell the type checker I know better about a value's type without any runtime check?", "relevant_docs": ["pep-0484"], "expected_keywords": ["cast"]}
+{"id": "h-newtype", "question": "How do I make user IDs a distinct type for the checker while they stay plain integers at runtime?", "relevant_docs": ["pep-0484"], "expected_keywords": ["NewType"]}
+{"id": "h-optional", "question": "How do I say that a parameter may be either an Employee or nothing at all?", "relevant_docs": ["pep-0484"], "expected_keywords": ["Optional"]}
+{"id": "h-forward-ref", "question": "How can an annotation mention a class that has not been defined yet in the file?", "relevant_docs": ["pep-0484"], "expected_keywords": ["string literal"]}
+{"id": "h-isinstance-generic", "question": "What happens if I check whether an object is an instance of list[str]?", "relevant_docs": ["pep-0585"], "expected_keywords": ["TypeError"]}
+{"id": "h-genericalias", "question": "What kind of object do you get back when you subscript a builtin collection like list?", "relevant_docs": ["pep-0585"], "expected_keywords": ["GenericAlias"]}
+{"id": "h-classvar", "question": "How do I annotate an attribute that belongs to the class itself and should not be set on instances?", "relevant_docs": ["pep-0526", "pep-0557"], "expected_keywords": ["ClassVar"]}
+{"id": "h-post-init", "question": "How can I run extra validation right after the generated constructor of a data class finishes?", "relevant_docs": ["pep-0557"], "expected_keywords": ["__post_init__"]}
+{"id": "h-asdict", "question": "How do I turn a data class instance into a plain dict?", "relevant_docs": ["pep-0557"], "expected_keywords": ["asdict"]}
+{"id": "h-namedtuple", "question": "Why were data classes added when named tuples already existed?", "relevant_docs": ["pep-0557"], "expected_keywords": ["namedtuple"]}
+{"id": "h-walrus-scope", "question": "If I bind a name with := inside a comprehension, which scope does that name end up in?", "relevant_docs": ["pep-0572"], "expected_keywords": ["containing scope"]}
+{"id": "h-walrus-why-statements", "question": "If expressions can now bind names, why keep the ordinary = statement at all?", "relevant_docs": ["pep-0572"], "expected_keywords": ["assignment statement"]}
+{"id": "h-match-mapping", "question": "How do I match a dictionary that has particular keys when branching on a value's structure?", "relevant_docs": ["pep-0634", "pep-0636"], "expected_keywords": ["mapping"]}
+{"id": "h-match-or", "question": "Can one case clause accept several alternative literal values?", "relevant_docs": ["pep-0634", "pep-0636"], "expected_keywords": ["|"]}
+{"id": "h-match-class", "question": "How do I branch on whether the value is a Click object with a particular position attribute?", "relevant_docs": ["pep-0634", "pep-0636"], "expected_keywords": ["Click"]}
+{"id": "h-cm-generator", "question": "How do I write a resource manager for the with statement using a generator function and yield?", "relevant_docs": ["pep-0343"], "expected_keywords": ["contextmanager"]}
+{"id": "h-doc-summary", "question": "How should longer documentation strings be laid out after their first line?", "relevant_docs": ["pep-0257"], "expected_keywords": ["blank line"]}
+{"id": "h-fstring-brace", "question": "How do I put a literal curly bracket inside an interpolated string?", "relevant_docs": ["pep-0498"], "expected_keywords": ["doubled"]}
+{"id": "h-fstring-backslash", "question": "Can the code inside the braces of an interpolated string use a backslash?", "relevant_docs": ["pep-0498"], "expected_keywords": ["backslash"]}
+{"id": "h-neg-typeddict", "question": "How do I declare a TypedDict where some keys are optional?", "answerable": false}
+{"id": "h-neg-async-with", "question": "How does async with call asynchronous enter and exit methods?", "answerable": false}
+{"id": "h-neg-paramspec", "question": "How do I use ParamSpec to type a decorator that preserves the wrapped function's parameters?", "answerable": false}
+{"id": "h-neg-tomllib", "question": "Which standard library module parses TOML configuration files?", "answerable": false}
