@@ -78,6 +78,13 @@ jobs:
       - name: Hard set with and without reranking
         run: uv run docqa eval --cases data/eval/hard.jsonl --rerank both --json rerank-hard.json
 
+      - name: Hybrid with half the candidates (cost versus accuracy)
+        env:
+          DOCQA_RERANK_CANDIDATES: "10"
+        run: |
+          uv run docqa eval --retriever hybrid
+          uv run docqa eval --retriever hybrid --cases data/eval/hard.jsonl
+
       - name: Upload reranking reports
         if: always()
         uses: actions/upload-artifact@v4
