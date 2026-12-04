@@ -1,17 +1,16 @@
 # docqa
 
-A small question answering service that answers only from its documents, cites every
-sentence, says "I don't know" when the documents do not cover the question, and is
-measured on every commit by an evaluation set that can fail the build.
+Retrieval-augmented question answering tends to fail quietly. It answers fluently from
+passages that never mention the subject, and its quality drifts when someone retunes chunking,
+ranking or a prompt without measuring the result. docqa is a small FastAPI service built
+around both problems: it answers only from its documents, cites every sentence, says "I don't
+know" when the documents do not cover the question, and runs an evaluation set on every commit
+that fails the build when answer quality drops.
 
 It ships with twelve Python Enhancement Proposals (PEP 8, PEP 484, PEP 634 and others) as
 sample data, so you can ask it things like "how do I give a dataclass field a mutable
 default?" and get an answer with a pointer to the passage it came from. Point it at any
 folder of Markdown, reStructuredText or plain text files and it works the same way.
-
-The default configuration needs no API key, no model download and no network. Claude (via
-the official Anthropic SDK) and local models served by Ollama plug in through the same
-interface, and an optional cross-encoder reranker can reorder what retrieval finds.
 
 ```text
 $ docqa ask "Which quotes should be used around docstrings?"
@@ -27,6 +26,80 @@ $ docqa ask "Which quotes should be used around docstrings?"
 $ docqa ask "What is the capital of Australia?"
 { "answer": "I don't know based on the provided documents.", "abstained": true, ... }
 ```
+
+## Design
+
+```text
+question
+   |
+   v
+retrieve candidates (BM25 + LSA, fused with reciprocal rank fusion)
+   |
+   v
+optional: rerank the top 10 with a cross-encoder, keep the top k
+   |
+   v
+answer check: reranker score above threshold (if reranking), else the passages
+contain the question's rare terms? -- no --> "I don't know"
+   | yes
+   v
+generator writes an answer with [n] citations (extractive, Claude or Ollama)
+   |
+   v
+verify citations against the passages it was given --> answer, citations, grounded flag
+```
+
+`QAService` in `src/docqa/service.py` owns that pipeline. The HTTP API, the CLI and the
+evaluation harness all call the same service object, so the numbers the evaluation reports
+describe the code the API runs. Retrieval, embeddings, reranking and generation each sit
+behind a `typing.Protocol` with one or two methods. [docs/architecture.md](docs/architecture.md)
+has the component diagram and short decision records.
+
+The trade-offs I chose on purpose:
+
+The default stack (BM25, an LSA embedder in plain numpy, and an extractive generator that
+quotes sentences) needs no API key, no model download and no network. Tests and CI stay
+hermetic and the evaluation is reproducible anywhere. The price is that the default cannot
+synthesize an answer from two passages; Claude (through the official Anthropic SDK) and local
+models served by Ollama plug in behind the same `Generator` interface for that.
+
+Hybrid retrieval fuses BM25 and LSA by rank, not by score, so BM25's unbounded scores and
+cosine similarities never have to share a scale.
+
+The service decides whether to answer before it calls a generator, then checks every citation
+marker after. Refusing early is cheaper with a paid model and avoids answers built on
+irrelevant passages. The word-coverage check it uses by default also refuses questions phrased
+differently from the documents, which is the problem the optional cross-encoder reranker
+addresses: with reranking on, the reranker's score decides instead. Reranking stays off by
+default because it costs 0.3 to 0.5 seconds per question on a CI runner, against 1 to 2 ms
+without it.
+
+## Testing and evaluation
+
+The 91 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
+SDK client and `httpx.MockTransport`, and the reranker against a fake encoder, so CI checks
+request shape, refusal handling and error mapping offline. On Python 3.12 and 3.13, CI runs
+`ruff format --check`, `ruff check`, `mypy --strict`, pytest with coverage (97% of the
+package), and then the evaluation gate.
+
+The gate is `docqa eval --gate`. It runs `data/eval/golden.jsonl` (30 answerable questions and
+7 the corpus cannot answer) through the real service with the default hybrid retriever, and
+fails the build if any metric falls below its floor in `data/eval/thresholds.json`:
+
+| metric | floor | current |
+|---|---|---|
+| recall@k (k = 4) | 0.90 | 0.967 |
+| mean reciprocal rank | 0.90 | 0.967 |
+| keyword recall | 0.65 | 0.733 |
+| citation precision | 0.90 | 0.976 |
+| abstention accuracy | 0.95 | 1.000 |
+
+A second job runs the real cross-encoder. It refits the answer threshold on
+`data/eval/calibration.jsonl`, a set the reported numbers never use, gates the reranked
+pipeline on the same floors, and reports a harder set of reworded questions
+(`data/eval/hard.jsonl`) without gating it. A third job builds the Docker image and fails
+unless `/health` responds within about 30 seconds. Per-question reports are uploaded as CI
+artifacts.
 
 ## Running it
 
@@ -79,35 +152,9 @@ FastAPI publishes the OpenAPI schema at `/openapi.json` and interactive docs at 
 Invalid input returns 422. If an LLM provider fails, the API returns 502 with the reason,
 not a 500 with a stack trace.
 
-## How a question is answered
+## Design notes
 
-```text
-question
-   |
-   v
-retrieve candidates (BM25 + LSA, fused with reciprocal rank fusion)
-   |
-   v
-optional: rerank the top 10 with a cross-encoder, keep the top k
-   |
-   v
-answer check: reranker score above threshold (if reranking), else the passages
-contain the question's rare terms? -- no --> "I don't know"
-   | yes
-   v
-generator writes an answer with [n] citations (extractive, Claude or Ollama)
-   |
-   v
-verify citations against the passages it was given --> answer, citations, grounded flag
-```
-
-`QAService` in `src/docqa/service.py` owns that pipeline. The HTTP layer, the CLI and the
-evaluation harness all call the same service object, so the numbers the evaluation reports
-describe the code the API runs.
-
-## Design choices
-
-These are the decisions worth defending, and the reasoning behind each.
+The decisions above in more detail, with what the evaluation showed for each.
 
 ### 1. Every model sits behind a small interface, and the default needs no model at all
 
@@ -118,7 +165,7 @@ Retrieval (`Retriever`), embeddings (`Embedder`) and answer generation (`Generat
   `default_factory`, and a lexical index matches those precisely.
 * **LSA** (TF-IDF followed by a truncated SVD, about forty lines of numpy) for dense
   retrieval. It catches paraphrases BM25 misses, and it trains on the corpus at startup
-  in well under a second, with nothing to download.
+  in under a second, with nothing to download.
 * **Hybrid** retrieval fuses the two ranked lists with reciprocal rank fusion. RRF only
   looks at ranks, so it does not need BM25's unbounded scores and cosine similarities
   calibrated onto one scale.
@@ -130,29 +177,17 @@ Retrieval (`Retriever`), embeddings (`Embedder`) and answer generation (`Generat
 * **Ollama** over its `/api/chat` route for a local model, so an LLM answer is possible
   fully offline.
 
-The payoff is in testing. The Anthropic and Ollama adapters are covered by tests that use a
-fake SDK client and `httpx.MockTransport`, so CI checks request shape, refusal handling and
-error mapping without a key or a network call. Swapping LSA for a neural embedding model
-means writing one class with `fit` and `embed`; the service does not change.
+Swapping LSA for a neural embedding model means writing one class with `fit` and `embed`;
+the service does not change.
 
-### 2. An evaluation set gates the build, and it includes questions the service must refuse
+### 2. The evaluation set includes questions the service must refuse
 
 `data/eval/golden.jsonl` holds 37 hand-written cases: 30 answerable questions labelled with
 the PEPs that answer them and a few keywords a correct answer should contain, plus 7
 questions the corpus cannot answer (Kubernetes, the Eiffel Tower, how Python's garbage
-collector finds cycles). `docqa eval` runs every case through the real service and reports:
-
-* retrieval: recall@1, recall@k and mean reciprocal rank at the document level
-* answers: keyword recall, citation precision (share of citations that point at a relevant
-  document) and grounded rate
-* refusals: how often it abstained on answerable questions and how often it correctly
-  abstained on unanswerable ones
-* latency: p50 and p95 per question
-
-`data/eval/thresholds.json` sets minimums, and CI runs `docqa eval --gate`, which exits
-non-zero when a metric drops below its floor. A change to chunking, ranking or the prompt
-that quietly makes answers worse fails the pull request the same way a broken unit test
-does. The full per-question report is uploaded as a CI artifact.
+collector finds cycles). Besides the gated metrics, `docqa eval` reports recall@1, the
+grounded rate, how often the service refused answerable and unanswerable questions, and p50
+and p95 latency per question.
 
 Current results on the bundled corpus, extractive generator, `k = 4`:
 
@@ -163,18 +198,17 @@ Current results on the bundled corpus, extractive generator, `k = 4`:
 | hybrid | 0.967 | 0.967 | 0.967 | 0.733 | 0.976 | 1.000 |
 
 The honest reading: on this set the three retrievers are within one question of each other.
-Hybrid stays the default because it never did worse than the better of its two inputs here,
-and the two inputs fail on different kinds of questions, but 37 cases cannot separate them
-with confidence. Median latency was 1 to 2 ms per question in the development container.
+Hybrid stays the default because its two inputs fail on different kinds of questions, and
+here it matched BM25 on ranking and LSA on citation precision. But 37 cases cannot separate
+the three with confidence.
 
 The harness also changed decisions:
 
 * I tried Snowball stemming in the tokenizer. It moved some metrics up and others down
   with no net gain, so the dependency did not go in.
-* Requiring the second quoted sentence to score at least 70% of the best one, and skipping
-  sentences that look like code, raised hybrid citation precision from 0.889 to 0.976 and
-  cost a little keyword recall (0.767 to 0.733). That is the trade I wanted for a system
-  whose selling point is trustworthy citations.
+* Requiring each further quoted sentence to score at least 70% of the best one, and skipping
+  sentences that look like code, raised citation precision and cost a little keyword recall.
+  That is the trade I wanted for a system whose selling point is trustworthy citations.
 * The sentence splitter was breaking inline numbered lists ("in the following order: 1.
   Standard library imports. 2. ...") into fragments, which showed up as a failed keyword
   check on the import-order question. It now keeps them together.
@@ -204,9 +238,7 @@ tell that "the plus and minus signs" is about binary operators even when the pas
 uses those words. It is too slow to score every chunk, so it only reorders the first
 stage's top 10 candidates. `RerankingRetriever` wraps any retriever, and
 `CrossEncoderReranker` runs `ms-marco-MiniLM-L-6-v2` (about 80 MB) on CPU through
-fastembed's ONNX runtime. It is an optional extra and off by default. Tests use a fake
-reranker and a fake fastembed encoder; a separate CI job runs the real model and gates the
-reranked pipeline on the golden-set thresholds.
+fastembed's ONNX runtime. It is an optional extra and off by default.
 
 The golden set could not judge this: hybrid already ranks the right PEP first for 29 of 30
 answerable questions. So I wrote `data/eval/hard.jsonl` before measuring anything: 24
@@ -225,9 +257,9 @@ when reranking is off. The threshold comes from a third question set,
 `data/eval/calibration.jsonl` (20 answerable, 12 near-miss unanswerable), that the
 reported numbers never touch. `docqa calibrate` scores it and picks the single cut that
 best separates the two groups, preferring the widest gap on ties. On those 32 questions
-the cut is right 72% of the time, against 66% for the coverage check. Rules that also use
-coverage reached 81% there, but fitting a second number to 32 questions mostly fits noise,
-so the one-number rule ships. CI reruns the calibration on every push.
+the cut is right 72% of the time, against 66% for the coverage check. I kept it to one
+number, because fitting a second one (coverage) to 32 questions would mostly fit noise. CI
+reruns the calibration on every push.
 
 Results from CI (GitHub-hosted Ubuntu runner, hybrid first stage, extractive generator,
 `k = 4`). Latency is per question through `QAService.ask`; the ranges cover several CI
@@ -261,12 +293,11 @@ What the numbers say:
   "answers the question" needs more than one score; an LLM generator that may abstain is
   the next thing to measure here.
 * **Latency:** ten candidates cost 0.3 to 0.5 seconds per question on a CI runner, hundreds
-  of times the first stage. Twenty candidates cost up to a second and gave the same hard-set
-  ranking, so the pool is 10. I chose that by looking at both sets, so the hard set is no
-  longer a clean held-out test for that one setting.
+  of times the first stage. Twenty candidates cost roughly 0.7 to 1.1 seconds and gave the
+  same hard-set ranking, so the pool is 10. I chose that by looking at both sets, so the hard
+  set is no longer a clean held-out test for that one setting.
 
-Reranking stays off by default: keyword-heavy technical questions are already ranked
-correctly, and half a second per question is a real cost. Turn it on
+Keyword-heavy technical questions are already ranked correctly without reranking. Turn it on
 (`DOCQA_RERANKER=cross-encoder`) when users phrase questions in their own words.
 
 ## Engineering notes
@@ -281,8 +312,8 @@ correctly, and half a second per question is a real cost. Turn it on
   short passages that never repeat their subject. Overlap between chunks is whole sentences,
   so a quoted sentence never starts mid-thought.
 * **Tooling:** uv with a lockfile, ruff for linting and formatting, pytest with
-  pytest-asyncio, coverage at about 96%, CI on Python 3.12 and 3.13, and a two-stage Docker
-  image that runs as a non-root user with a health check.
+  pytest-asyncio, and a two-stage Docker image that runs as a non-root user with a health
+  check.
 
 ## Limitations and what I would do next
 
@@ -317,10 +348,11 @@ src/docqa/
   retrieval/        BM25, LSA dense, hybrid (RRF), cross-encoder reranking, term statistics
   answer/           extractive, Anthropic and Ollama generators, prompt
   eval/             dataset schema, metrics, runner, threshold calibration
-  cli.py            docqa serve | ask | eval
+  cli.py            docqa serve | ask | eval | calibrate
 data/corpus/        sample documents (public domain PEPs)
 data/eval/          golden, hard and calibration sets, CI thresholds
 tests/              unit, API and evaluation tests with fake providers
+docs/               architecture diagram and decision records
 ```
 
 ## License
