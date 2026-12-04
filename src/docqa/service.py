@@ -18,8 +18,10 @@ from docqa.retrieval.base import Retriever
 from docqa.retrieval.factory import build_reranker, build_retriever, with_reranker
 from docqa.retrieval.rerank import Reranker, RerankingRetriever
 from docqa.retrieval.stats import TermStats
+from docqa.text import split_sentences
 
 _MARKER_RE = re.compile(r"\[(\d+)\]")
+_LEADING_MARKERS_RE = re.compile(r"^(?:\[\d+\]\s*)+")
 
 
 class QAService:
@@ -130,10 +132,27 @@ class QAService:
         return finish(
             answer=draft.text,
             abstained=False,
-            grounded=bool(citations) and not dropped,
+            grounded=bool(citations) and not dropped and _every_sentence_cited(draft.text),
             citations=citations,
             dropped_citations=dropped,
         )
+
+
+def _every_sentence_cited(text: str) -> bool:
+    """One cited sentence must not vouch for the uncited ones around it.
+
+    Markers may sit before or after a sentence's full stop ("... level [2]." or "... level.
+    [2]"), so markers at the start of a piece belong to the sentence before it.
+    """
+    cited: list[bool] = []
+    for piece in split_sentences(text):
+        lead = _LEADING_MARKERS_RE.match(piece)
+        if lead and cited:
+            cited[-1] = True
+            piece = piece[lead.end() :].strip()
+        if piece:
+            cited.append(bool(_MARKER_RE.search(piece)))
+    return bool(cited) and all(cited)
 
 
 def _resolve_citations(text: str, passages: Sequence[Passage]) -> tuple[list[Citation], list[int]]:

@@ -26,3 +26,9 @@
 {"id": "h-neg-async-with", "question": "How does async with call asynchronous enter and exit methods?", "answerable": false}
 {"id": "h-neg-paramspec", "question": "How do I use ParamSpec to type a decorator that preserves the wrapped function's parameters?", "answerable": false}
 {"id": "h-neg-tomllib", "question": "Which standard library module parses TOML configuration files?", "answerable": false}
+{"id": "h-neg-js-line-length", "question": "What is the maximum line length for JavaScript code?", "answerable": false}
+{"id": "h-neg-rust-docstrings", "question": "Should Rust docstrings use triple double quotes?", "answerable": false}
+{"id": "h-neg-yaml-indent", "question": "How many spaces per indentation level should YAML files use?", "answerable": false}
+{"id": "h-neg-ruby-docstrings", "question": "Which quotes should be used around docstrings in Ruby?", "answerable": false}
+{"id": "h-neg-go-walrus", "question": "Is the walrus operator allowed in Go?", "answerable": false}
+{"id": "h-neg-java-record", "question": "How do I give a Java record field a mutable default?", "answerable": false}

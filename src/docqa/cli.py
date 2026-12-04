@@ -74,7 +74,7 @@ def _cmd_eval(args: argparse.Namespace) -> int:
 
 
 def _cmd_calibrate(args: argparse.Namespace) -> int:
-    from docqa.eval.calibrate import choose_threshold, collect
+    from docqa.eval.calibrate import accuracy_at, choose_threshold, collect
     from docqa.eval.dataset import load_cases
     from docqa.retrieval.factory import build_reranker
     from docqa.service import QAService
@@ -92,11 +92,31 @@ def _cmd_calibrate(args: argparse.Namespace) -> int:
         print(f"| {p.id} | {p.answerable} | {p.relevance:.3f} | {p.coverage:.3f} |")
 
     labels = [p.answerable for p in points]
-    best = choose_threshold([p.relevance for p in points], labels)
+    scores = [p.relevance for p in points]
+    best = choose_threshold(scores, labels)
     lexical = sum((p.coverage >= base.abstain_threshold) == p.answerable for p in points)
     print(f"\nword coverage >= {base.abstain_threshold}: accuracy {lexical / len(points):.4f}")
     print(f"reranker score >= {best.value}: accuracy {best.accuracy:.4f}")
     print(f"suggested setting: DOCQA_RERANK_THRESHOLD={best.value}")
+    if not args.check:
+        return 0
+
+    # The pipeline answers with the configured threshold, not the one just fitted. Fail when
+    # the two disagree on this set, so a model or data change can't silently leave a stale cut.
+    configured = base.rerank_threshold
+    if configured is None:
+        print("no rerank threshold is configured to check", file=sys.stderr)
+        return 1
+    current = accuracy_at(configured, scores, labels)
+    print(f"configured threshold {configured}: accuracy {current:.4f}")
+    if current < best.accuracy:
+        print(
+            f"drift: the configured threshold {configured} gets {current:.4f} of {args.cases} "
+            f"right, the fitted {best.value} gets {best.accuracy:.4f}. "
+            "Update rerank_threshold in src/docqa/config.py.",
+            file=sys.stderr,
+        )
+        return 1
     return 0
 
 
@@ -131,6 +151,11 @@ def build_parser() -> argparse.ArgumentParser:
         "calibrate", help="fit the reranker score threshold for answering (needs the reranker)"
     )
     cal.add_argument("--cases", type=Path, default=Path("data/eval/calibration.jsonl"))
+    cal.add_argument(
+        "--check",
+        action="store_true",
+        help="exit 1 if the configured threshold is less accurate on this set than the fitted one",
+    )
     cal.set_defaults(func=_cmd_calibrate)
     return parser
 

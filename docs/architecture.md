@@ -115,7 +115,8 @@ Decision: `QAService.ask` refuses with "I don't know" before calling the generat
 best passage does not support the question. Without a reranker the test is IDF-weighted word
 coverage against `DOCQA_ABSTAIN_THRESHOLD`; with one, the top reranker score against
 `DOCQA_RERANK_THRESHOLD`. After generation, markers that point at passages the generator never
-saw are dropped and reported, and the answer is marked `grounded: false`.
+saw are dropped and reported, and the answer is marked `grounded: false`. So is an answer
+with any sentence that carries no marker.
 
 Consequences: unsupported questions cost no generator call, and clients get a machine-readable
 flag instead of trusting the text. The coverage check refuses questions worded differently

@@ -228,7 +228,8 @@ documents use; section 4 measures that and replaces it when reranking is on.
 After generation, every `[n]` marker is mapped back to the passage it names. Markers that
 point at a passage the generator was never given are removed from the citation list,
 reported in `dropped_citations`, and the answer is marked `grounded: false`. An answer
-with no citations is also not grounded. Clients get a machine-readable signal for "the
+with no citations is also not grounded, and neither is one where any sentence carries no
+marker: one cited sentence does not vouch for an uncited one beside it. Clients get a machine-readable signal for "the
 model went off script" instead of having to trust the text.
 
 ### 4. Reranking fixes hard questions, and its score is a better reason to answer
@@ -245,6 +246,9 @@ answerable questions. So I wrote `data/eval/hard.jsonl` before measuring anythin
 answerable questions that avoid the documents' own wording or sit between two PEPs
 (`ClassVar` lives in both PEP 526 and PEP 557), and 4 unanswerable ones about typing and
 standard library features the corpus does not cover (`TypedDict`, `ParamSpec`, `tomllib`).
+A review later added 6 near-misses that reuse the corpus's own words for another language
+("the maximum line length for JavaScript", "Rust docstrings"), which an off-topic question
+never tests.
 
 **The first result was half a win.** Reranking moved the right PEP to the top for three
 more hard questions, but the word-coverage check from section 3 still refused 13 of the 24,
@@ -259,7 +263,9 @@ reported numbers never touch. `docqa calibrate` scores it and picks the single c
 best separates the two groups, preferring the widest gap on ties. On those 32 questions
 the cut is right 72% of the time, against 66% for the coverage check. I kept it to one
 number, because fitting a second one (coverage) to 32 questions would mostly fit noise. CI
-reruns the calibration on every push.
+reruns the calibration on every push with `--check`, which fails the build if the configured
+threshold gets fewer of those questions right than a fresh fit, so a new model or data
+change can't leave a stale cut in place.
 
 Results from CI (GitHub-hosted Ubuntu runner, hybrid first stage, extractive generator,
 `k = 4`). Latency is per question through `QAService.ask`; the ranges cover several CI
@@ -270,9 +276,12 @@ runs, because shared runners vary a lot:
 | golden (37) | hybrid, coverage check | 0.967 | 0.967 | 0.733 | 0.976 | 1.000 | 1 to 2 ms |
 | golden (37) | + rerank, coverage check | 0.967 | 0.967 | 0.767 | 0.977 | 1.000 | 0.3 to 0.5 s |
 | golden (37) | + rerank, score check (default) | 0.967 | 0.967 | 0.767 | 0.977 | 1.000 | 0.3 to 0.5 s |
-| hard (28) | hybrid, coverage check | 0.792 | 0.875 | 0.292 | 0.875 | 0.536 | about 1 ms |
+| hard (34) | hybrid, coverage check | 0.792 | 0.875 | 0.292 | 0.875 | 0.471 | about 1 ms |
 | hard (28) | + rerank, coverage check | 0.917 | 0.938 | 0.250 | 0.933 | 0.500 | 0.3 to 0.5 s |
-| hard (28) | + rerank, score check (default) | 0.917 | 0.938 | 0.333 | 0.867 | 0.786 | 0.3 to 0.5 s |
+| hard (34) | + rerank, score check (default) | 0.917 | 0.938 | 0.333 | 0.867 | 0.676 | 0.3 to 0.5 s |
+
+The middle hard row predates the 6 near-misses and has not been rerun on them; CI only runs
+the two configurations that ship. On the 24 answerable hard questions nothing changed.
 
 What the numbers say:
 
@@ -280,13 +289,16 @@ What the numbers say:
   first (R@1 0.792 to 0.917). BM25 and LSA both reach 0.917 once reranked, so the reranker,
   not the first stage, sets the ceiling. The golden set has no headroom and does not move.
 * **Answering:** the score check cuts refusals of answerable hard questions from 13 of 24
-  to 6, and still refuses all 4 unanswerable ones there and all 7 in the golden set.
+  to 6. It refuses all 7 unanswerable golden questions and the 4 original unanswerable
+  hard ones, but only 1 of the 6 near-misses.
   Keyword recall on the hard set rises from 0.292 to 0.333.
 * **The cost of answering more:** citation precision on the hard set drops from 0.933 (the
   reranked pipeline with the coverage check) to 0.867: some of the newly answered questions
   also cite passages from PEPs that do not answer them.
-* **Near-miss questions are the weak spot.** The test sets hold only 11 unanswerable
-  questions, all refused. The calibration set is harsher: 4 of its 12 near-misses score
+* **Near-miss questions are the weak spot.** The coverage check answers "What is the
+  maximum line length for JavaScript code?" with PEP 8's 79 characters, and both pipelines
+  answer 5 of the 6 cross-language near-misses in the hard set. The calibration set
+  shows the same thing: 4 of its 12 near-misses score
   above the threshold, among them "the Self type" (7.8) and "the @override decorator"
   (3.7). Both are typing features this corpus never covers, but the cross-encoder sees
   passages about annotating methods and rates them relevant. Telling "on topic" from
@@ -319,8 +331,8 @@ Keyword-heavy technical questions are already ranked correctly without reranking
 
 * **The thresholds were tuned on the same 37 questions they gate.** The fixes above came
   from reading failures on this set, so the numbers are optimistic. The hard set was
-  written separately and is reported, not gated, but at 28 questions one case moves R@1 by
-  four points.
+  written separately and is reported, not gated, but with 24 answerable questions one case
+  moves R@1 by four points.
 * **Keyword recall undercounts correct answers.** "Assigning to fields will generate an
   exception" is right for the frozen dataclass question but misses the expected keyword
   `FrozenInstanceError`. An LLM judge with a small human-labelled calibration set would
