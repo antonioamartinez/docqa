@@ -28,6 +28,12 @@ class Threshold(BaseModel):
     accuracy: float
 
 
+def accuracy_at(cut: float, scores: Sequence[float], answerable: Sequence[bool]) -> float:
+    """Share of cases the cut gets right, answering when score >= cut."""
+    right = sum((s >= cut) == a for s, a in zip(scores, answerable, strict=True))
+    return round(right / len(scores), 4)
+
+
 def choose_threshold(scores: Sequence[float], answerable: Sequence[bool]) -> Threshold:
     """The cut that best separates answerable from unanswerable (answer when score >= cut).
 
@@ -43,12 +49,8 @@ def choose_threshold(scores: Sequence[float], answerable: Sequence[bool]) -> Thr
     cuts += [((a + b) / 2, b - a) for a, b in pairwise(distinct)]
     cuts.append((distinct[-1] + 1.0, 0.0))
 
-    def accuracy(cut: float) -> float:
-        right = sum((s >= cut) == a for s, a in zip(scores, answerable, strict=True))
-        return right / len(scores)
-
-    best = max(cuts, key=lambda c: (accuracy(c[0]), c[1]))
-    return Threshold(value=round(best[0], 3), accuracy=round(accuracy(best[0]), 4))
+    best = max(cuts, key=lambda c: (accuracy_at(c[0], scores, answerable), c[1]))
+    return Threshold(value=round(best[0], 3), accuracy=accuracy_at(best[0], scores, answerable))
 
 
 async def collect(service: QAService, cases: Sequence[EvalCase]) -> list[CalibrationPoint]:

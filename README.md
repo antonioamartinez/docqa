@@ -228,7 +228,8 @@ documents use; section 4 measures that and replaces it when reranking is on.
 After generation, every `[n]` marker is mapped back to the passage it names. Markers that
 point at a passage the generator was never given are removed from the citation list,
 reported in `dropped_citations`, and the answer is marked `grounded: false`. An answer
-with no citations is also not grounded. Clients get a machine-readable signal for "the
+with no citations is also not grounded, and neither is one where any sentence carries no
+marker: one cited sentence does not vouch for an uncited one beside it. Clients get a machine-readable signal for "the
 model went off script" instead of having to trust the text.
 
 ### 4. Reranking fixes hard questions, and its score is a better reason to answer
@@ -245,6 +246,9 @@ answerable questions. So I wrote `data/eval/hard.jsonl` before measuring anythin
 answerable questions that avoid the documents' own wording or sit between two PEPs
 (`ClassVar` lives in both PEP 526 and PEP 557), and 4 unanswerable ones about typing and
 standard library features the corpus does not cover (`TypedDict`, `ParamSpec`, `tomllib`).
+A review later added 6 near-misses that reuse the corpus's own words for another language
+("the maximum line length for JavaScript", "Rust docstrings"), which an off-topic question
+never tests.
 
 **The first result was half a win.** Reranking moved the right PEP to the top for three
 more hard questions, but the word-coverage check from section 3 still refused 13 of the 24,
@@ -259,7 +263,9 @@ reported numbers never touch. `docqa calibrate` scores it and picks the single c
 best separates the two groups, preferring the widest gap on ties. On those 32 questions
 the cut is right 72% of the time, against 66% for the coverage check. I kept it to one
 number, because fitting a second one (coverage) to 32 questions would mostly fit noise. CI
-reruns the calibration on every push.
+reruns the calibration on every push with `--check`, which fails the build if the configured
+threshold gets fewer of those questions right than a fresh fit, so a new model or data
+change can't leave a stale cut in place.
 
 Results from CI (GitHub-hosted Ubuntu runner, hybrid first stage, extractive generator,
 `k = 4`). Latency is per question through `QAService.ask`; the ranges cover several CI

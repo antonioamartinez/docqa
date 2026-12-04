@@ -39,6 +39,34 @@ async def test_answer_without_citations_is_not_grounded(settings):
     assert not answer.grounded
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Descale monthly [1]. Vinegar works too.",
+        "Descale monthly. [1] Vinegar works too.",
+        "Vinegar works too. Descale monthly [1].",
+    ],
+)
+async def test_one_cited_sentence_does_not_ground_the_rest(settings, text):
+    svc = QAService.from_settings(settings, generator=FakeGenerator(text))
+    answer = await svc.ask("How often should I descale the kettle?")
+    assert [c.marker for c in answer.citations] == [1]
+    assert not answer.grounded
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Descale monthly [1]. Use vinegar [2].",
+        "Descale monthly. [1] Use vinegar. [1][2]",
+    ],
+)
+async def test_markers_before_or_after_the_full_stop_both_count(settings, text):
+    svc = QAService.from_settings(settings, generator=FakeGenerator(text))
+    answer = await svc.ask("How often should I descale the kettle?")
+    assert answer.grounded
+
+
 async def test_generator_abstention_is_respected(settings):
     svc = QAService.from_settings(settings, generator=FakeGenerator(NO_ANSWER, abstained=True))
     answer = await svc.ask("How often should I descale the kettle?")

@@ -226,6 +226,48 @@ def test_choose_threshold_handles_overlap_and_bad_input():
         choose_threshold([1.0], [])
 
 
+def test_accuracy_at_answers_at_or_above_the_cut():
+    from docqa.eval.calibrate import accuracy_at
+
+    assert accuracy_at(0.0, [-1.0, 0.0, 1.0], [False, True, True]) == 1.0
+    assert accuracy_at(2.0, [-1.0, 0.0, 1.0], [False, True, True]) == pytest.approx(0.3333)
+
+
+@pytest.fixture
+def calibration_points(monkeypatch):
+    import docqa.eval.calibrate as calibrate
+    from docqa.eval.calibrate import CalibrationPoint
+
+    points = [
+        CalibrationPoint(id="a", answerable=True, relevance=4.0, coverage=0.9),
+        CalibrationPoint(id="b", answerable=True, relevance=2.0, coverage=0.4),
+        CalibrationPoint(id="c", answerable=False, relevance=-3.0, coverage=0.6),
+        CalibrationPoint(id="d", answerable=False, relevance=-5.0, coverage=0.2),
+    ]
+
+    async def fake_collect(service, cases):
+        return points
+
+    monkeypatch.setattr(calibrate, "collect", fake_collect)
+
+
+@pytest.mark.usefixtures("fake_cli_reranker", "calibration_points")
+@pytest.mark.parametrize(("configured", "code"), [("0.5", 0), ("3.0", 1), ("-4.0", 1)])
+def test_calibrate_check_fails_when_the_configured_threshold_has_drifted(
+    cases_file, monkeypatch, capsys, configured, code
+):
+    monkeypatch.setenv("DOCQA_RERANK_THRESHOLD", configured)
+    assert main(["calibrate", "--cases", str(cases_file), "--check"]) == code
+    if code:
+        assert "drift" in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("fake_cli_reranker", "calibration_points")
+def test_calibrate_without_check_only_reports(cases_file, monkeypatch):
+    monkeypatch.setenv("DOCQA_RERANK_THRESHOLD", "3.0")
+    assert main(["calibrate", "--cases", str(cases_file)]) == 0
+
+
 async def test_relevance_threshold_decides_when_reranking(settings):
     question = "How often should I descale the kettle?"
     reranker = KeywordReranker("kettle")

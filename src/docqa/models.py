@@ -77,7 +77,12 @@ class Answer(BaseModel):
     question: str
     answer: str
     abstained: bool = Field(description="True when the service declined to answer.")
-    grounded: bool = Field(description="True when every citation points at a retrieved passage.")
+    grounded: bool = Field(
+        description=(
+            "True when every sentence carries a citation and every citation points at a "
+            "retrieved passage."
+        )
+    )
     citations: list[Citation]
     dropped_citations: list[int] = Field(
         default_factory=list,
