@@ -237,7 +237,7 @@ Hybrid retriever, extractive generator, `k = 4`:
 | golden (tuned on) | 0.967 | 0.967 | 0.967 | 0.733 | 0.976 | 1.000 |
 | held-out | 0.933 | 1.000 | 0.967 | 0.733 | 0.932 | 0.892 |
 
-Ranking holds up: the right PEP is in the top 4 for every held-out question. Answering does
+Ranking holds up: the right PEP is in the top 4 for every answerable held-out question. Answering does
 not. Abstention accuracy falls to 0.892, below the 0.95 floor the golden set passes. The
 coverage check refused 2 of the 30 answerable questions (the `isinstance` and `re.Pattern`
 questions score 0.46 and 0.47, just under the 0.5 cut) and answered 2 of the 7 unanswerable

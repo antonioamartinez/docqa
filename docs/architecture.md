@@ -133,8 +133,8 @@ service must refuse, and exits non-zero when any metric falls below its floor in
 `data/eval/thresholds.json`. The reranker's answer threshold comes from
 `data/eval/calibration.jsonl` through `docqa calibrate`, a set the reported numbers never use.
 The harder paraphrase set is reported in CI but not gated. `data/eval/heldout.jsonl` asks
-new questions in the golden set's style and is also reported, not gated, so nothing is tuned
-against it.
+new questions in the golden set's style and is also reported, not gated, and should not be
+tuned against.
 
 Consequences: a quality regression fails a pull request the same way a broken test does. The
 floors were set while reading failures on the same golden set they gate, so they are
