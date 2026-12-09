@@ -100,9 +100,9 @@ new questions about the same documents (section 2 explains why it exists and wha
 A second job runs the real cross-encoder. It refits the answer threshold on
 `data/eval/calibration.jsonl`, a set the reported numbers never use, gates the reranked
 pipeline on the same floors, and reports a harder set of reworded questions
-(`data/eval/hard.jsonl`) and the held-out set without gating them. A third job builds the Docker image and fails
-unless `/health` responds within about 30 seconds. Per-question reports are uploaded as CI
-artifacts.
+(`data/eval/hard.jsonl`) and the held-out set without gating them. A third job builds the
+Docker image and fails unless `/health` responds within about 30 seconds. Per-question reports
+are uploaded as CI artifacts.
 
 ## Running it
 
@@ -221,11 +221,14 @@ Every one of those changes, and the floors in `thresholds.json`, came from readi
 on these same 37 questions, so the golden numbers flatter the system. To measure by how much,
 `data/eval/heldout.jsonl` asks 37 new questions in the same style about the same twelve PEPs:
 30 answerable (every PEP is covered, each keyword checked against the PEP text before any run)
-and 7 the corpus cannot answer, three of them Python questions the PEPs only brush against
-(pip, venv, rounding a `Decimal`). The file was committed before the service had seen a single question
-from it. Reading the first run's failures turned up one label error, fixed in its own commit:
-PEP 484 also describes `get_type_hints`, so it is now a relevant document for that question.
-No question or keyword changed.
+and 7 the corpus cannot answer, two of them near-misses the PEPs touch on (installing with
+pip, rounding a `Decimal`). The file was committed before the service had seen a single
+question from it. Reading the first run's failures turned up one label error, fixed in its
+own commit: PEP 484 also describes `get_type_hints`, so it is now a relevant document for that
+question. No question or keyword changed. Two caveats: three questions draw on the same
+passage as a golden question (docstring quotes, comment line length, `:=` in a lambda), and a
+few keywords (`Any`, `None`, `Error`) are loose enough to match by accident, as some golden
+keywords are. I left both as written rather than edit the set after seeing results.
 
 Hybrid retriever, extractive generator, `k = 4`:
 
