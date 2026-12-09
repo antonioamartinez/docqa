@@ -76,7 +76,7 @@ without it.
 
 ## Testing and evaluation
 
-The 91 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
+The 106 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
 SDK client and `httpx.MockTransport`, and the reranker against a fake encoder, so CI checks
 request shape, refusal handling and error mapping offline. On Python 3.12 and 3.13, CI runs
 `ruff format --check`, `ruff check`, `mypy --strict`, pytest with coverage (97% of the
@@ -94,10 +94,13 @@ fails the build if any metric falls below its floor in `data/eval/thresholds.jso
 | citation precision | 0.90 | 0.976 |
 | abstention accuracy | 0.95 | 1.000 |
 
+The same job then runs `data/eval/heldout.jsonl` and reports it without gating. It asks 37
+new questions about the same documents (section 2 explains why it exists and what it shows).
+
 A second job runs the real cross-encoder. It refits the answer threshold on
 `data/eval/calibration.jsonl`, a set the reported numbers never use, gates the reranked
 pipeline on the same floors, and reports a harder set of reworded questions
-(`data/eval/hard.jsonl`) without gating it. A third job builds the Docker image and fails
+(`data/eval/hard.jsonl`) and the held-out set without gating them. A third job builds the Docker image and fails
 unless `/health` responds within about 30 seconds. Per-question reports are uploaded as CI
 artifacts.
 
@@ -109,6 +112,7 @@ You need Python 3.12 or newer and [uv](https://docs.astral.sh/uv/).
 uv sync --all-extras          # create .venv from the lockfile
 uv run docqa serve            # API on http://127.0.0.1:8000, docs at /docs
 uv run docqa eval             # score all three retrievers on the golden set
+uv run docqa eval --cases data/eval/heldout.jsonl   # the same on the held-out set
 uv run docqa eval --rerank both   # the same, with and without the reranker
 uv run docqa calibrate        # fit the reranker's answer threshold
 uv run pytest                 # tests (no network, no keys)
@@ -212,6 +216,36 @@ The harness also changed decisions:
 * The sentence splitter was breaking inline numbered lists ("in the following order: 1.
   Standard library imports. 2. ...") into fragments, which showed up as a failed keyword
   check on the import-order question. It now keeps them together.
+
+Every one of those changes, and the floors in `thresholds.json`, came from reading failures
+on these same 37 questions, so the golden numbers flatter the system. To measure by how much,
+`data/eval/heldout.jsonl` asks 37 new questions in the same style about the same twelve PEPs:
+30 answerable (every PEP is covered, each keyword checked against the PEP text before any run)
+and 7 the corpus cannot answer, three of them Python questions the PEPs only brush against
+(pip, venv, rounding a `Decimal`). The file was committed before the service had seen a single question
+from it. Reading the first run's failures turned up one label error, fixed in its own commit:
+PEP 484 also describes `get_type_hints`, so it is now a relevant document for that question.
+No question or keyword changed.
+
+Hybrid retriever, extractive generator, `k = 4`:
+
+| set | R@1 | R@k | MRR | keyword recall | citation precision | abstention accuracy |
+|---|---|---|---|---|---|---|
+| golden (tuned on) | 0.967 | 0.967 | 0.967 | 0.733 | 0.976 | 1.000 |
+| held-out | 0.933 | 1.000 | 0.967 | 0.733 | 0.932 | 0.892 |
+
+Ranking holds up: the right PEP is in the top 4 for every held-out question. Answering does
+not. Abstention accuracy falls to 0.892, below the 0.95 floor the golden set passes. The
+coverage check refused 2 of the 30 answerable questions (the `isinstance` and `re.Pattern`
+questions score 0.46 and 0.47, just under the 0.5 cut) and answered 2 of the 7 unanswerable
+ones, both near-misses: the pip question gets PEP 484's sentence about stubs installable by
+pip, and the `Decimal` one gets PEP 343's `Decimal` context manager. Citation precision drops
+from 0.976 to 0.932. So the gate's abstention floor describes the questions it was tuned on,
+not new ones, and near-misses are the weak spot here too (section 4).
+
+The held-out set is reported in CI, never gated, and nothing should be tuned against it. Once
+a change is made to fix one of its failures, it is no longer held out and needs replacing with
+new questions.
 
 ### 3. Decide whether to answer before generating, then verify the citations after
 
@@ -330,9 +364,10 @@ Keyword-heavy technical questions are already ranked correctly without reranking
 ## Limitations and what I would do next
 
 * **The thresholds were tuned on the same 37 questions they gate.** The fixes above came
-  from reading failures on this set, so the numbers are optimistic. The hard set was
-  written separately and is reported, not gated, but with 24 answerable questions one case
-  moves R@1 by four points.
+  from reading failures on this set, so the numbers are optimistic. The held-out set
+  (section 2) measures the gap: abstention accuracy drops from 1.000 to 0.892 on new
+  questions, below the floor. The hard and held-out sets are reported, not gated, but with
+  24 and 30 answerable questions one case moves R@1 by three to four points.
 * **Keyword recall undercounts correct answers.** "Assigning to fields will generate an
   exception" is right for the frozen dataclass question but misses the expected keyword
   `FrozenInstanceError`. An LLM judge with a small human-labelled calibration set would
@@ -362,7 +397,7 @@ src/docqa/
   eval/             dataset schema, metrics, runner, threshold calibration
   cli.py            docqa serve | ask | eval | calibrate
 data/corpus/        sample documents (public domain PEPs)
-data/eval/          golden, hard and calibration sets, CI thresholds
+data/eval/          golden, hard, calibration and held-out sets, CI thresholds
 tests/              unit, API and evaluation tests with fake providers
 docs/               architecture diagram and decision records
 ```
