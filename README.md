@@ -237,14 +237,14 @@ Hybrid retriever, extractive generator, `k = 4`:
 | golden (tuned on) | 0.967 | 0.967 | 0.967 | 0.733 | 0.976 | 1.000 |
 | held-out | 0.933 | 1.000 | 0.967 | 0.733 | 0.932 | 0.892 |
 
-Ranking holds up: the right PEP is in the top 4 for every answerable held-out question. Answering does
-not. Abstention accuracy falls to 0.892, below the 0.95 floor the golden set passes. The
-coverage check refused 2 of the 30 answerable questions (the `isinstance` and `re.Pattern`
-questions score 0.46 and 0.47, just under the 0.5 cut) and answered 2 of the 7 unanswerable
-ones, both near-misses: the pip question gets PEP 484's sentence about stubs installable by
-pip, and the `Decimal` one gets PEP 343's `Decimal` context manager. Citation precision drops
-from 0.976 to 0.932. So the gate's abstention floor describes the questions it was tuned on,
-not new ones, and near-misses are the weak spot here too (section 4).
+Ranking holds up: the right PEP is in the top 4 for every answerable held-out question.
+Answering does not. Abstention accuracy falls to 0.892, below the 0.95 floor the golden set
+passes. The coverage check refused 2 of the 30 answerable questions (the `isinstance` and
+`re.Pattern` questions score 0.46 and 0.47, just under the 0.5 cut) and answered 2 of the 7
+unanswerable ones, both near-misses: the pip question gets PEP 484's sentence about stubs
+installable by pip, and the `Decimal` one gets PEP 343's `Decimal` context manager. Citation
+precision drops from 0.976 to 0.932. So the gate's abstention floor describes the questions it
+was tuned on, not new ones, and near-misses are the weak spot here too (section 4).
 
 The held-out set is reported in CI, never gated, and nothing should be tuned against it. Once
 a change is made to fix one of its failures, it is no longer held out and needs replacing with
