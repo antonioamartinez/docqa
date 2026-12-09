@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from docqa.cli import main
 from docqa.config import Settings
+from docqa.corpus import chunk_corpus, load_corpus
 from docqa.eval import metrics as m
 from docqa.eval.dataset import EvalCase, Thresholds, load_cases
 from docqa.eval.runner import render_table, run_eval
@@ -78,6 +79,34 @@ def test_bundled_hard_set_loads():
     assert len(cases) >= 25
     assert any(not c.answerable for c in cases)
     assert not {c.id for c in cases} & {c.id for c in golden}
+
+
+EVAL_DIR = REPO_ROOT / "data" / "eval"
+EVAL_SETS = ("golden", "hard", "calibration", "heldout")
+
+
+def test_bundled_heldout_set_is_disjoint_from_the_other_sets():
+    """The held-out set only means something if no question in it was seen while tuning."""
+    heldout = load_cases(EVAL_DIR / "heldout.jsonl")
+    assert len(heldout) >= 30
+    assert any(not c.answerable for c in heldout)
+    for name in ("golden", "hard", "calibration"):
+        other = load_cases(EVAL_DIR / f"{name}.jsonl")
+        assert not {c.id for c in heldout} & {c.id for c in other}, name
+        questions = {c.question.lower() for c in other}
+        assert not {c.question.lower() for c in heldout} & questions, name
+
+
+@pytest.mark.parametrize("name", EVAL_SETS)
+def test_expected_keywords_occur_in_a_relevant_document(name):
+    """A keyword no relevant chunk contains can never be matched, so it would be a label error."""
+    chunks = chunk_corpus(load_corpus(REPO_ROOT / "data" / "corpus"))
+    doc_ids = {c.doc_id for c in chunks}
+    for case in load_cases(EVAL_DIR / f"{name}.jsonl"):
+        assert set(case.relevant_docs) <= doc_ids, case.id
+        texts = [c.text.lower() for c in chunks if c.doc_id in case.relevant_docs]
+        for keyword in case.expected_keywords:
+            assert any(keyword.lower() in t for t in texts), f"{case.id}: {keyword}"
 
 
 def test_cli_gate_passes_on_bundled_corpus(monkeypatch, capsys):

@@ -1,0 +1,37 @@
+{"id": "ho-blank-lines", "question": "How many blank lines should surround top-level function and class definitions?", "relevant_docs": ["pep-0008"], "expected_keywords": ["two blank lines"]}
+{"id": "ho-classmethod-arg", "question": "What name should the first argument of a class method have?", "relevant_docs": ["pep-0008"], "expected_keywords": ["cls"]}
+{"id": "ho-wildcard-import", "question": "Should wildcard imports be used?", "relevant_docs": ["pep-0008"], "expected_keywords": ["avoided"]}
+{"id": "ho-exception-suffix", "question": "What suffix should exception class names use?", "relevant_docs": ["pep-0008"], "expected_keywords": ["Error"]}
+{"id": "ho-isinstance", "question": "How should object type comparisons be written?", "relevant_docs": ["pep-0008"], "expected_keywords": ["isinstance"]}
+{"id": "ho-inline-comment", "question": "How far should an inline comment be separated from the statement?", "relevant_docs": ["pep-0008"], "expected_keywords": ["two spaces"]}
+{"id": "ho-comment-length", "question": "What line length limit applies to docstrings and comments?", "relevant_docs": ["pep-0008"], "expected_keywords": ["72"]}
+{"id": "ho-zen-obvious", "question": "According to the Zen of Python, how many obvious ways should there be to do something?", "relevant_docs": ["pep-0020"], "expected_keywords": ["preferably only one"]}
+{"id": "ho-zen-namespaces", "question": "What does the Zen of Python say about namespaces?", "relevant_docs": ["pep-0020"], "expected_keywords": ["honking great idea"]}
+{"id": "ho-doc-backslash", "question": "Which quotes should a docstring use if it contains backslashes?", "relevant_docs": ["pep-0257"], "expected_keywords": ["raw triple double quotes"]}
+{"id": "ho-doc-script", "question": "What should the docstring of a stand-alone script be usable as?", "relevant_docs": ["pep-0257"], "expected_keywords": ["usage"]}
+{"id": "ho-exit-exception-args", "question": "What arguments is __exit__ called with when an exception was raised in the with block?", "relevant_docs": ["pep-0343"], "expected_keywords": ["traceback"]}
+{"id": "ho-exit-normal-args", "question": "What arguments is __exit__ called with when the with block completes normally?", "relevant_docs": ["pep-0343"], "expected_keywords": ["None"]}
+{"id": "ho-fstring-conversions", "question": "Which type conversions can follow an expression in an f-string?", "relevant_docs": ["pep-0498"], "expected_keywords": ["!r"]}
+{"id": "ho-fstring-binary", "question": "Can the f prefix be combined with the b prefix to make binary f-strings?", "relevant_docs": ["pep-0498"], "expected_keywords": ["may not be combined"]}
+{"id": "ho-walrus-lambda", "question": "Can an unparenthesized assignment expression be used in a lambda function?", "relevant_docs": ["pep-0572"], "expected_keywords": ["prohibited"]}
+{"id": "ho-walrus-augmented", "question": "Do assignment expressions support augmented assignment such as +=?", "relevant_docs": ["pep-0572"], "expected_keywords": ["not supported"]}
+{"id": "ho-any", "question": "Which type is consistent with every other type?", "relevant_docs": ["pep-0484"], "expected_keywords": ["Any"]}
+{"id": "ho-tuple-variadic", "question": "How do I annotate a tuple of arbitrary length whose elements are all ints?", "relevant_docs": ["pep-0484"], "expected_keywords": ["Tuple[int, ...]"]}
+{"id": "ho-generator-return", "question": "How should the return type of a generator function be annotated?", "relevant_docs": ["pep-0484"], "expected_keywords": ["Generator"]}
+{"id": "ho-typevar-constraints", "question": "How many constraints must a constrained type variable have?", "relevant_docs": ["pep-0484"], "expected_keywords": ["at least two"]}
+{"id": "ho-varann-global", "question": "Can a variable declared global be annotated in the same function?", "relevant_docs": ["pep-0526"], "expected_keywords": ["SyntaxError"]}
+{"id": "ho-varann-hints", "question": "Which typing function returns type hints with forward references evaluated?", "relevant_docs": ["pep-0484", "pep-0526"], "expected_keywords": ["get_type_hints"]}
+{"id": "ho-dc-order", "question": "Which dataclass parameter generates the __lt__ and __gt__ comparison methods?", "relevant_docs": ["pep-0557"], "expected_keywords": ["order"]}
+{"id": "ho-dc-initvar", "question": "How do I declare an init-only field that is passed to __post_init__ but not stored on the instance?", "relevant_docs": ["pep-0557"], "expected_keywords": ["InitVar"]}
+{"id": "ho-dc-default-order", "question": "What happens if a dataclass field without a default value follows a field with a default value?", "relevant_docs": ["pep-0557"], "expected_keywords": ["TypeError"]}
+{"id": "ho-generics-regex", "question": "Which type replaces typing.Pattern for annotating compiled regular expressions?", "relevant_docs": ["pep-0585"], "expected_keywords": ["re.Pattern"]}
+{"id": "ho-match-irrefutable", "question": "Where in a match statement may an irrefutable case block appear?", "relevant_docs": ["pep-0634", "pep-0636"], "expected_keywords": ["last"]}
+{"id": "ho-match-str-sequence", "question": "Do str and bytes values match sequence patterns?", "relevant_docs": ["pep-0634", "pep-0636"], "expected_keywords": ["do not match"]}
+{"id": "ho-match-no-case", "question": "What happens when no case in a match statement matches the subject?", "relevant_docs": ["pep-0634", "pep-0636"], "expected_keywords": ["nothing happens"]}
+{"id": "ho-neg-pip", "question": "How do I install a package from PyPI with pip?", "answerable": false}
+{"id": "ho-neg-venv", "question": "How do I create a virtual environment with the venv module?", "answerable": false}
+{"id": "ho-neg-decimal-round", "question": "How do I round a Decimal to two places with quantize?", "answerable": false}
+{"id": "ho-neg-worldcup", "question": "Which country won the 2018 FIFA World Cup?", "answerable": false}
+{"id": "ho-neg-sourdough", "question": "How long should sourdough bread proof before baking?", "answerable": false}
+{"id": "ho-neg-docker-port", "question": "How do I expose a port in a Dockerfile?", "answerable": false}
+{"id": "ho-neg-css-grid", "question": "How do I center an element with CSS grid?", "answerable": false}

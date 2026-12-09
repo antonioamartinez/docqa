@@ -16,7 +16,7 @@ flowchart LR
 
     settings["config.Settings<br/>DOCQA_* env vars"]
     corpus[("data/corpus<br/>.md .rst .txt")]
-    evalsets[("data/eval<br/>golden, hard, calibration<br/>thresholds.json")]
+    evalsets[("data/eval<br/>golden, hard, calibration, heldout<br/>thresholds.json")]
 
     subgraph core["QAService (service.py)"]
         search["search()"]
@@ -132,8 +132,11 @@ Decision: `docqa eval --gate` runs `data/eval/golden.jsonl`, which includes ques
 service must refuse, and exits non-zero when any metric falls below its floor in
 `data/eval/thresholds.json`. The reranker's answer threshold comes from
 `data/eval/calibration.jsonl` through `docqa calibrate`, a set the reported numbers never use.
-The harder paraphrase set is reported in CI but not gated.
+The harder paraphrase set is reported in CI but not gated. `data/eval/heldout.jsonl` asks
+new questions in the golden set's style and is also reported, not gated, and should not be
+tuned against.
 
 Consequences: a quality regression fails a pull request the same way a broken test does. The
 floors were set while reading failures on the same golden set they gate, so they are
-optimistic, and the sets are small enough that one question moves a metric by several points.
+optimistic; the held-out set measures by how much. The sets are small enough that one
+question moves a metric by several points.
