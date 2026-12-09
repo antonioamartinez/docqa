@@ -42,6 +42,7 @@ jobs:
         run: uv run docqa eval --gate --json eval-report.json
 
       - name: Held-out set (reported, not gated)
+        if: ${{ !cancelled() }}
         run: uv run docqa eval --cases data/eval/heldout.jsonl --json heldout-report.json
 
       - name: Upload evaluation report
