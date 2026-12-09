@@ -243,8 +243,11 @@ passes. The coverage check refused 2 of the 30 answerable questions (the `isinst
 `re.Pattern` questions score 0.46 and 0.47, just under the 0.5 cut) and answered 2 of the 7
 unanswerable ones, both near-misses: the pip question gets PEP 484's sentence about stubs
 installable by pip, and the `Decimal` one gets PEP 343's `Decimal` context manager. Citation
-precision drops from 0.976 to 0.932. So the gate's abstention floor describes the questions it
-was tuned on, not new ones, and near-misses are the weak spot here too (section 4).
+precision drops from 0.976 to 0.932. With the cross-encoder and its score check (CI's rerank
+job), held-out abstention accuracy is 0.946, still just under the floor: it refuses 1
+answerable question and answers 1 unanswerable one, with R@1 0.933 and citation precision
+0.909. So the gate's abstention floor describes the questions it was tuned on, not new ones,
+and near-misses are the weak spot here too (section 4).
 
 The held-out set is reported in CI, never gated, and nothing should be tuned against it. Once
 a change is made to fix one of its failures, it is no longer held out and needs replacing with
