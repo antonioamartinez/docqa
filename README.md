@@ -76,7 +76,7 @@ without it.
 
 ## Testing and evaluation
 
-The 124 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
+The 141 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
 SDK client and `httpx.MockTransport`, and the reranker against a fake encoder, so CI checks
 request shape, refusal handling and error mapping offline. On Python 3.12 and 3.13, CI runs
 `ruff format --check`, `ruff check`, `mypy --strict`, pytest with coverage (97% of the
@@ -142,6 +142,30 @@ run. The generator also turns on the API's server-side fallback, so a question t
 model declines may be answered by a fallback model; the summary names only the model
 requested.
 
+### Grading answers with an LLM judge
+
+Keyword recall counts an answer as wrong when it says the right thing in other words. A judge
+reads the question, a reference answer a person wrote, and the service's answer, and labels
+the answer `correct` (1.0), `partially_correct` (0.5) or `incorrect` (0.0) with a one-sentence
+reason. `Judge` in `src/docqa/eval/judge.py` is a one-method protocol, like `Generator`.
+`AnthropicJudge` asks Claude for that verdict through the official SDK with a JSON schema
+for the output, `claude-sonnet-5-5` by default (`DOCQA_JUDGE_MODEL` changes it), with the same
+server-side refusal fallback the generator uses. The tests use a fake judge and a fake SDK
+client.
+
+```bash
+uv sync --extra anthropic
+uv run docqa eval --retriever hybrid --judge anthropic    # a paid API call per judged case
+```
+
+Only answerable cases with a `reference` field in their JSONL line are judged, and an
+answerable case the service refused scores 0 without a call. If no case in the set has a
+reference, `docqa eval` says so and never builds the client. None of the bundled sets has
+reference answers yet, so the judge has never been run and there are no judge numbers here.
+The summary prints the mean score, how many cases were judged, and how many judge calls
+failed (a refusal, an unreadable verdict or an API error); per-case labels and reasons go in
+the `--json` report.
+
 ## Running it
 
 You need Python 3.12 or newer and [uv](https://docs.astral.sh/uv/).
@@ -179,6 +203,7 @@ Configuration comes from environment variables with a `DOCQA_` prefix (see
 | `DOCQA_RERANK_THRESHOLD` | `-0.7` | With reranking on, answer only above this reranker score; fit it with `docqa calibrate` |
 | `DOCQA_ABSTAIN_THRESHOLD` | `0.5` | Minimum question coverage before the service will answer |
 | `DOCQA_ANTHROPIC_MODEL` | `claude-opus-5-5` | Used when the generator is `anthropic` (reads `ANTHROPIC_API_KEY`) |
+| `DOCQA_JUDGE` / `DOCQA_JUDGE_MODEL` | `none` / `claude-sonnet-5-5` | LLM judge for `docqa eval` (`anthropic` makes paid calls; reads `ANTHROPIC_API_KEY`) |
 | `DOCQA_OLLAMA_URL` / `DOCQA_OLLAMA_MODEL` | `http://localhost:11434` / `llama3.2` | Used when the generator is `ollama` |
 
 ## API
@@ -463,8 +488,10 @@ Keyword-heavy technical questions are already ranked correctly without reranking
   24 and 30 answerable questions one case moves R@1 by three to four points.
 * **Keyword recall undercounts correct answers.** "Assigning to fields will generate an
   exception" is right for the frozen dataclass question but misses the expected keyword
-  `FrozenInstanceError`. An LLM judge with a small human-labelled calibration set would
-  measure correctness better, at a cost per run.
+  `FrozenInstanceError`. The LLM judge ("Grading answers with an LLM judge") is built to
+  measure that, but it needs reference answers the sets do not have yet, and its labels should
+  be checked against a small set graded by hand before its scores are trusted. Each run costs
+  one API call per judged case.
 * **Neither answer check separates cleanly.** The coverage check refuses reworded
   questions, and the reranker score answers some near-miss questions (section 4). The
   calibration set has 32 questions, so the -0.7 threshold is a rough fit; a few hundred
@@ -486,7 +513,7 @@ src/docqa/
   corpus.py         loading and heading-aware chunking
   retrieval/        BM25, LSA dense, hybrid (RRF), cross-encoder reranking, term statistics
   answer/           extractive, Anthropic and Ollama generators, prompt
-  eval/             dataset schema, metrics, runner, threshold calibration
+  eval/             dataset schema, metrics, runner, threshold calibration, LLM judge
   cli.py            docqa serve | ask | eval | calibrate
 data/corpus/        sample documents (public domain PEPs)
 data/eval/          golden, hard, calibration and held-out sets, CI thresholds

@@ -42,6 +42,7 @@ def _cmd_ask(args: argparse.Namespace) -> int:
 
 def _cmd_eval(args: argparse.Namespace) -> int:
     from docqa.eval.dataset import load_cases, load_thresholds
+    from docqa.eval.judge import build_judge
     from docqa.eval.runner import EvalReport, render_table, run_eval
     from docqa.retrieval.factory import build_reranker
     from docqa.service import QAService
@@ -53,16 +54,39 @@ def _cmd_eval(args: argparse.Namespace) -> int:
     passes = {"off": (False,), "on": (True,), "both": (False, True)}[mode]
     # One reranker for every pass, so the model loads once.
     reranker = build_reranker(base.model_copy(update={"reranker": "cross-encoder"}))
+    judge_kind = args.judge or base.judge
+    referenced = sum(c.reference is not None for c in cases if c.answerable)
+    # The judge is a paid call per case, so it is not even built when no case can use it.
+    judge = (
+        build_judge(
+            judge_kind,
+            model=base.judge_model,
+            max_tokens=base.judge_max_tokens,
+            timeout_s=base.request_timeout_s,
+        )
+        if referenced
+        else None
+    )
 
     reports: list[EvalReport] = []
     for kind in kinds:
         for rerank in passes:
             settings = base.model_copy(update={"retriever": kind, "reranker": "none"})
             service = QAService.from_settings(settings, reranker=reranker if rerank else None)
-            reports.append(asyncio.run(run_eval(service, cases)))
+            reports.append(asyncio.run(run_eval(service, cases, judge=judge)))
 
     print(f"{len(cases)} cases from {args.cases}\n")
     print(render_table(reports))
+    if judge_kind != "none" and judge is None:
+        print(f"\njudge: no answerable case in {args.cases} has a reference answer; not called")
+    for rep in reports:
+        if rep.judge is not None:
+            score = "n/a" if rep.judge.score is None else f"{rep.judge.score:.3f}"
+            print(
+                f"\njudge {rep.judge.judge} ({base.judge_model}) on {rep.retriever}: "
+                f"mean score {score} over {rep.judge.judged} of {referenced} referenced cases, "
+                f"{rep.judge.errors} failed"
+            )
     if args.json:
         args.json.write_text(
             json.dumps([r.model_dump() for r in reports], indent=2), encoding="utf-8"
@@ -153,6 +177,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ev.add_argument("--json", type=Path, help="write the full per-case report here")
     ev.add_argument("--gate", action="store_true", help="exit 1 if thresholds are not met")
+    ev.add_argument(
+        "--judge",
+        choices=["none", "anthropic"],
+        help="grade answers against each case's reference answer with an LLM judge; a paid "
+        "API call per referenced case (default: DOCQA_JUDGE, else none)",
+    )
     ev.set_defaults(func=_cmd_eval)
 
     cal = sub.add_parser(

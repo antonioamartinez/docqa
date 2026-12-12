@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from docqa.eval import metrics as m
 from docqa.eval.dataset import EvalCase, Thresholds
+from docqa.eval.judge import Judge, JudgeError, JudgeSummary
 from docqa.service import QAService
 
 RANK_DEPTH = 10
@@ -29,6 +30,10 @@ class CaseResult(BaseModel):
     relevance: float | None
     latency_ms: float
     answer: str
+    # Set only when a judge ran and the case has a reference answer.
+    judge_label: str | None = None
+    judge_score: float | None = None
+    judge_reason: str | None = None
 
 
 class EvalReport(BaseModel):
@@ -50,6 +55,7 @@ class EvalReport(BaseModel):
     latency_p50_ms: float
     latency_p95_ms: float
     results: list[CaseResult]
+    judge: JudgeSummary | None = None
 
     def failures(self, thresholds: Thresholds) -> list[str]:
         out: list[str] = []
@@ -60,12 +66,39 @@ class EvalReport(BaseModel):
         return out
 
 
-async def run_case(service: QAService, case: EvalCase, k: int) -> CaseResult:
+async def judge_case(
+    judge: Judge, case: EvalCase, answer: str, abstained: bool
+) -> dict[str, str | float | None]:
+    """The judge's fields for one case. Refusing an answerable question scores 0 without a
+    judge call, as it does for keyword recall."""
+    if case.reference is None:
+        return {}
+    if abstained:
+        return {"judge_label": "incorrect", "judge_score": 0.0, "judge_reason": "abstained"}
+    try:
+        verdict = await judge.judge(case.question, answer, case.reference)
+    except JudgeError as exc:
+        return {"judge_reason": f"judge failed: {exc}"}
+    return {
+        "judge_label": verdict.label,
+        "judge_score": verdict.score,
+        "judge_reason": verdict.reason,
+    }
+
+
+async def run_case(
+    service: QAService, case: EvalCase, k: int, judge: Judge | None = None
+) -> CaseResult:
     hits = await service.search(case.question, RANK_DEPTH)
     ranked = m.dedupe(h.chunk.doc_id for h in hits)
     answer = await service.ask(case.question, k)
     cited = [c.doc_id for c in answer.citations]
     relevant = set(case.relevant_docs)
+    verdict = (
+        await judge_case(judge, case, answer.answer, answer.abstained)
+        if judge is not None and case.answerable
+        else {}
+    )
     return CaseResult(
         id=case.id,
         answerable=case.answerable,
@@ -84,16 +117,23 @@ async def run_case(service: QAService, case: EvalCase, k: int) -> CaseResult:
         relevance=answer.relevance,
         latency_ms=answer.latency_ms,
         answer=answer.answer,
+        **verdict,
     )
 
 
 async def run_eval(
-    service: QAService, cases: Sequence[EvalCase], *, k: int | None = None
+    service: QAService,
+    cases: Sequence[EvalCase],
+    *,
+    k: int | None = None,
+    judge: Judge | None = None,
 ) -> EvalReport:
+    """Score `cases`. With a `judge`, also grade answers to cases that have a reference."""
     k = k or service.top_k
     # Sequential on purpose: latency numbers stay comparable and a remote provider is not
     # hit with a burst of parallel requests.
-    results = [await run_case(service, case, k) for case in cases]
+    results = [await run_case(service, case, k, judge) for case in cases]
+    cases_with_reference = {c.id: c.reference is not None for c in cases}
     ans = [r for r in results if r.answerable]
     unans = [r for r in results if not r.answerable]
     answered = [r for r in ans if not r.abstained]
@@ -104,6 +144,17 @@ async def run_eval(
 
     def r4(x: float) -> float:
         return round(x, 4)
+
+    summary = None
+    if judge is not None:
+        referenced = [r for r in ans if cases_with_reference.get(r.id)]
+        scored = [r.judge_score for r in referenced if r.judge_score is not None]
+        summary = JudgeSummary(
+            judge=judge.name,
+            judged=len(scored),
+            errors=len(referenced) - len(scored),
+            score=r4(m.mean(scored)) if scored else None,
+        )
 
     return EvalReport(
         retriever=service.retriever.name,
@@ -125,6 +176,7 @@ async def run_eval(
         latency_p50_ms=r4(m.percentile(latencies, 50)),
         latency_p95_ms=r4(m.percentile(latencies, 95)),
         results=results,
+        judge=summary,
     )
 
 
