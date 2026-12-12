@@ -7,6 +7,7 @@ a fake SDK client.
 from __future__ import annotations
 
 import json
+import socket
 from types import SimpleNamespace
 from typing import Any
 
@@ -135,6 +136,60 @@ def test_build_judge_none_and_unknown():
         build_judge("oracle", model="m", max_tokens=256, timeout_s=1.0)
 
 
+_ANTHROPIC_AUTH_ENV = (
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_PROFILE",
+    "ANTHROPIC_IDENTITY_TOKEN",
+    "ANTHROPIC_IDENTITY_TOKEN_FILE",
+    "ANTHROPIC_FEDERATION_RULE_ID",
+    "ANTHROPIC_ORGANIZATION_ID",
+    "ANTHROPIC_SERVICE_ACCOUNT_ID",
+    "ANTHROPIC_CONFIG_DIR",
+)
+
+
+@pytest.fixture
+def no_anthropic_auth(monkeypatch, tmp_path):
+    """No key, token, profile or federation settings, an empty home, and no network."""
+    for name in _ANTHROPIC_AUTH_ENV:
+        monkeypatch.delenv(name, raising=False)
+    # The SDK also looks for a saved profile under ~/.config/anthropic (%APPDATA% on Windows).
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+
+    def no_network(*_args, **_kwargs):
+        raise AssertionError("a test tried to open a network connection")
+
+    monkeypatch.setattr(socket.socket, "connect", no_network)
+    monkeypatch.setattr(socket, "create_connection", no_network)
+
+
+def test_anthropic_judge_without_credentials_fails_when_built(no_anthropic_auth):
+    with pytest.raises(JudgeError, match="ANTHROPIC_API_KEY"):
+        build_judge("anthropic", model="m", max_tokens=256, timeout_s=1.0)
+
+
+def test_anthropic_judge_with_a_broken_credentials_config_fails_when_built(
+    no_anthropic_auth, monkeypatch, tmp_path
+):
+    # A config dir the user set but that holds no profile makes the SDK raise on construction.
+    monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path / "empty-config"))
+    with pytest.raises(JudgeError, match="could not load credentials"):
+        build_judge("anthropic", model="m", max_tokens=256, timeout_s=1.0)
+
+
+async def test_sdk_without_credentials_raises_type_error_not_api_error(no_anthropic_auth):
+    # Why the check above exists: the SDK's own error is not an APIError.
+    import anthropic
+
+    client = anthropic.AsyncAnthropic(timeout=1.0)
+    with pytest.raises(TypeError, match="authentication"):
+        await client.messages.create(
+            model="m", max_tokens=1, messages=[{"role": "user", "content": "q"}]
+        )
+
+
 # ---- CLI --------------------------------------------------------------------------------
 
 
@@ -202,6 +257,22 @@ def test_cli_default_run_judges_each_case_once_per_retriever(
     assert main(["eval", "--cases", str(cases), "--judge", "anthropic"]) == 0
     assert capsys.readouterr().out.count("over 2 of 2 referenced cases") == 3
     assert sorted(q for q, _, _ in fake.calls) == sorted([KETTLE, TIRES] * 3)
+
+
+def test_cli_stops_before_evaluating_when_the_judge_has_no_credentials(
+    fixture_env, no_anthropic_auth, monkeypatch, capsys, tmp_path
+):
+    def refuse(*_args, **_kwargs):
+        raise AssertionError("evaluation started without a usable judge")
+
+    monkeypatch.setattr(QAService, "from_settings", refuse)
+    cases = tmp_path / "cases.jsonl"
+    _write_cases(cases, _cases())
+    code = main(["eval", "--cases", str(cases), "--retriever", "bm25", "--judge", "anthropic"])
+    assert code == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "ANTHROPIC_API_KEY" in captured.err
 
 
 # ---- Anthropic adapter against a fake SDK client ----------------------------------------

@@ -95,12 +95,22 @@ class AnthropicJudge:
     ) -> None:
         if client is None:
             try:
-                from anthropic import AsyncAnthropic
+                import anthropic
             except ImportError as exc:  # pragma: no cover - exercised only without the extra
                 raise JudgeError(
                     "the anthropic judge needs the extra: pip install 'docqa[anthropic]'"
                 ) from exc
-            client = AsyncAnthropic(timeout=timeout_s)
+            try:
+                client = anthropic.AsyncAnthropic(timeout=timeout_s)
+            except anthropic.AnthropicError as exc:
+                raise JudgeError(f"the anthropic judge could not load credentials: {exc}") from exc
+            # Without credentials the SDK raises TypeError on the first request, which would
+            # end the evaluation part way through. Check here, before any case runs.
+            if not (client.api_key or client.auth_token or client.credentials is not None):
+                raise JudgeError(
+                    "the anthropic judge needs credentials: set ANTHROPIC_API_KEY "
+                    "(or ANTHROPIC_AUTH_TOKEN), or run without --judge anthropic"
+                )
         self._client = client
         self.model = model
         self.max_tokens = max_tokens

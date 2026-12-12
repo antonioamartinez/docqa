@@ -42,7 +42,7 @@ def _cmd_ask(args: argparse.Namespace) -> int:
 
 def _cmd_eval(args: argparse.Namespace) -> int:
     from docqa.eval.dataset import load_cases, load_thresholds
-    from docqa.eval.judge import build_judge
+    from docqa.eval.judge import JudgeError, build_judge
     from docqa.eval.runner import EvalReport, render_table, run_eval
     from docqa.retrieval.factory import build_reranker
     from docqa.service import QAService
@@ -57,16 +57,20 @@ def _cmd_eval(args: argparse.Namespace) -> int:
     judge_kind = args.judge or base.judge
     referenced = sum(c.reference is not None for c in cases if c.answerable)
     # The judge is a paid call per case, so it is not even built when no case can use it.
-    judge = (
-        build_judge(
-            judge_kind,
-            model=base.judge_model,
-            max_tokens=base.judge_max_tokens,
-            timeout_s=base.request_timeout_s,
+    try:
+        judge = (
+            build_judge(
+                judge_kind,
+                model=base.judge_model,
+                max_tokens=base.judge_max_tokens,
+                timeout_s=base.request_timeout_s,
+            )
+            if referenced
+            else None
         )
-        if referenced
-        else None
-    )
+    except JudgeError as exc:
+        print(f"docqa eval: {exc}", file=sys.stderr)
+        return 2
 
     reports: list[EvalReport] = []
     for kind in kinds:

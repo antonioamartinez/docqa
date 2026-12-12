@@ -76,10 +76,10 @@ without it.
 
 ## Testing and evaluation
 
-The 142 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
+The 146 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
 SDK client and `httpx.MockTransport`, and the reranker against a fake encoder, so CI checks
 request shape, refusal handling and error mapping offline. On Python 3.12 and 3.13, CI runs
-`ruff format --check`, `ruff check`, `mypy --strict`, pytest with coverage (97% of the
+`ruff format --check`, `ruff check`, `mypy --strict`, pytest with coverage (98% of the
 package), and then the evaluation gate.
 
 The gate is `docqa eval --gate`. It runs `data/eval/golden.jsonl` (30 answerable questions and
@@ -164,8 +164,11 @@ and rerank pass. `--retriever` defaults to `all` (bm25, dense and hybrid), so a 
 
 Only answerable cases with a `reference` field in their JSONL line are judged, and an
 answerable case the service refused scores 0 without a call. If no case in the set has a
-reference, `docqa eval` says so and never builds the client. None of the bundled sets has
-reference answers yet, so the judge has never been run and there are no judge numbers here.
+reference, `docqa eval` says so and never builds the client. When the client is built but
+finds no credentials (no `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or SDK profile),
+`docqa eval` prints that to stderr and exits with code 2 before evaluating any case. None of
+the bundled sets has reference answers yet, so the judge has never been run and there are no
+judge numbers here.
 The summary prints the mean score, how many cases were judged, and how many judge calls
 failed (a refusal, an unreadable verdict or an API error); per-case labels and reasons go in
 the `--json` report.
