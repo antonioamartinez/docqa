@@ -181,7 +181,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--judge",
         choices=["none", "anthropic"],
         help="grade answers against each case's reference answer with an LLM judge; a paid "
-        "API call per referenced case (default: DOCQA_JUDGE, else none)",
+        "API call per referenced case for each retriever and rerank pass, so 3 per case with "
+        "the default --retriever all (default: DOCQA_JUDGE, else none)",
     )
     ev.set_defaults(func=_cmd_eval)
 

@@ -76,7 +76,7 @@ without it.
 
 ## Testing and evaluation
 
-The 141 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
+The 142 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
 SDK client and `httpx.MockTransport`, and the reranker against a fake encoder, so CI checks
 request shape, refusal handling and error mapping offline. On Python 3.12 and 3.13, CI runs
 `ruff format --check`, `ruff check`, `mypy --strict`, pytest with coverage (97% of the
@@ -155,8 +155,12 @@ client.
 
 ```bash
 uv sync --extra anthropic
-uv run docqa eval --retriever hybrid --judge anthropic    # a paid API call per judged case
+uv run docqa eval --retriever hybrid --judge anthropic    # hybrid only: a paid API call per referenced case
 ```
+
+The judge runs in every pass, so the cost is one call per referenced case for each retriever
+and rerank pass. `--retriever` defaults to `all` (bm25, dense and hybrid), so a plain
+`docqa eval --judge anthropic` makes 3 calls per referenced case, and 6 with `--rerank both`.
 
 Only answerable cases with a `reference` field in their JSONL line are judged, and an
 answerable case the service refused scores 0 without a call. If no case in the set has a
@@ -491,7 +495,8 @@ Keyword-heavy technical questions are already ranked correctly without reranking
   `FrozenInstanceError`. The LLM judge ("Grading answers with an LLM judge") is built to
   measure that, but it needs reference answers the sets do not have yet, and its labels should
   be checked against a small set graded by hand before its scores are trusted. Each run costs
-  one API call per judged case.
+  one API call per referenced case for each retriever and rerank pass, 3 with the default
+  `--retriever all`.
 * **Neither answer check separates cleanly.** The coverage check refuses reworded
   questions, and the reranker score answers some near-miss questions (section 4). The
   calibration set has 32 questions, so the -0.7 threshold is a rough fit; a few hundred

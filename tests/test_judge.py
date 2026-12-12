@@ -190,6 +190,20 @@ def test_cli_reports_the_judge_score(fixture_env, monkeypatch, capsys, tmp_path)
     assert saved[0]["judge"]["judged"] == 2
 
 
+def test_cli_default_run_judges_each_case_once_per_retriever(
+    fixture_env, monkeypatch, capsys, tmp_path
+):
+    # The defaults are --retriever all (bm25, dense, hybrid) and no reranking, so three passes.
+    monkeypatch.delenv("DOCQA_RERANKER", raising=False)
+    fake = FakeJudge()
+    monkeypatch.setattr(judge_module, "build_judge", lambda kind, **_: fake)
+    cases = tmp_path / "cases.jsonl"
+    _write_cases(cases, _cases())
+    assert main(["eval", "--cases", str(cases), "--judge", "anthropic"]) == 0
+    assert capsys.readouterr().out.count("over 2 of 2 referenced cases") == 3
+    assert sorted(q for q, _, _ in fake.calls) == sorted([KETTLE, TIRES] * 3)
+
+
 # ---- Anthropic adapter against a fake SDK client ----------------------------------------
 
 
