@@ -190,7 +190,7 @@ All attributes carry a `docqa.` prefix. `abstain_reason` says which check refuse
 
 `docqa serve` writes logs to stderr as one JSON object per line: `service ready` at startup,
 `ask finished` per question with the span's fields plus `question_chars`, and `ask failed`
-when the generator raises (the API then returns 502). With tracing on, `ask finished` and
+when the Claude or Ollama call fails (the API then returns 502). With tracing on, `ask finished` and
 `ask failed` also carry the `trace_id` and `span_id` of their trace, so a slow, refused or
 failed question in the logs leads straight to its spans. With tracing off there are no ids.
 Neither logs nor spans contain the question text, only its length (`question_chars`), since
