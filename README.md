@@ -76,7 +76,7 @@ without it.
 
 ## Testing and evaluation
 
-The 122 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
+The 124 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
 SDK client and `httpx.MockTransport`, and the reranker against a fake encoder, so CI checks
 request shape, refusal handling and error mapping offline. On Python 3.12 and 3.13, CI runs
 `ruff format --check`, `ruff check`, `mypy --strict`, pytest with coverage (97% of the
@@ -189,9 +189,10 @@ All attributes carry a `docqa.` prefix. `abstain_reason` says which check refuse
 `docqa.retrieve` on its own.
 
 `docqa serve` writes logs to stderr as one JSON object per line: `service ready` at startup,
-`ask finished` per question with the same fields as the span, and `generator failed` when a
-provider error becomes a 502. Each `ask finished` line carries the `trace_id` and `span_id`
-of its trace, so a slow or refused question in the logs leads straight to its spans.
+`ask finished` per question with the span's fields plus `question_chars`, and `ask failed`
+when the generator raises (the API then returns 502). With tracing on, `ask finished` and
+`ask failed` also carry the `trace_id` and `span_id` of their trace, so a slow, refused or
+failed question in the logs leads straight to its spans. With tracing off there are no ids.
 Neither logs nor spans contain the question text, only its length (`question_chars`), since
 questions can hold things users would not want stored. Uvicorn's own access log keeps its
 usual format.
@@ -200,7 +201,7 @@ usual format.
 |---|---|---|
 | `DOCQA_TRACING` | `off` | `off`, `console` or `otlp` (the last two need `uv sync --extra otel`) |
 | `DOCQA_LOG_FORMAT` | `json` | `json` or `text` |
-| `DOCQA_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
+| `DOCQA_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` (any case) |
 
 The code is in `src/docqa/observability.py`.
 

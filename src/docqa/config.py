@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 RetrieverKind = Literal["bm25", "dense", "hybrid"]
@@ -52,3 +52,8 @@ class Settings(BaseSettings):
     tracing: TracingKind = "off"
     log_level: LogLevel = "INFO"
     log_format: LogFormat = "json"
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _upper_log_level(cls, value: object) -> object:
+        return value.upper() if isinstance(value, str) else value

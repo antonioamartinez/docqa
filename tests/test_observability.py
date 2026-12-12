@@ -1,5 +1,8 @@
 import json
 import logging
+import subprocess
+import sys
+import textwrap
 from collections.abc import Iterator
 
 import httpx
@@ -159,7 +162,9 @@ def test_json_log_outside_a_span_includes_the_exception_and_no_trace_id(settings
     assert "trace_id" not in record
 
 
-async def test_api_logs_provider_failures(service, fake_generator, caplog):
+async def test_provider_failure_is_logged_inside_the_failed_trace(
+    service, fake_generator, spans, caplog
+):
     async def boom(*_args, **_kwargs):
         raise GeneratorError("upstream down")
 
@@ -172,8 +177,41 @@ async def test_api_logs_provider_failures(service, fake_generator, caplog):
         with caplog.at_level(logging.WARNING, logger="docqa"):
             res = await c.post("/ask", json={"question": QUESTION})
     assert res.status_code == 502
-    [record] = [r for r in caplog.records if r.message == "generator failed"]
+    [record] = [r for r in caplog.records if r.message == "ask failed"]
     assert record.error == "upstream down"  # type: ignore[attr-defined]
+    assert record.generator == "fake"  # type: ignore[attr-defined]
+    failed = by_name(spans)["docqa.ask"]
+    assert failed.status.status_code is StatusCode.ERROR
+
+
+def test_log_level_is_case_insensitive():
+    assert Settings(log_level="info").log_level == "INFO"
+
+
+def test_with_default_settings_spans_are_no_ops_and_logs_have_no_trace_id():
+    # A fresh process, because this test module installs an SDK provider for the others.
+    script = textwrap.dedent(
+        f"""
+        import asyncio
+        from opentelemetry import trace
+        from docqa.config import Settings
+        from docqa.observability import configure_logging, configure_tracing
+        from docqa.service import QAService
+
+        settings = Settings(corpus_dir={str(FIXTURE_CORPUS)!r})
+        configure_logging(settings)
+        configure_tracing(settings)
+        asyncio.run(QAService.from_settings(settings).ask({QUESTION!r}))
+        assert not trace.get_current_span().is_recording()
+        assert type(trace.get_tracer_provider()).__name__ == "ProxyTracerProvider"
+        """
+    )
+    run = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, check=True, timeout=60
+    )
+    record = json.loads(run.stderr.strip().splitlines()[-1])
+    assert record["message"] == "ask finished"
+    assert "trace_id" not in record
 
 
 def test_tracing_is_off_by_default():

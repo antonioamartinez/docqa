@@ -61,8 +61,7 @@ def create_app(settings: Settings | None = None, *, service: QAService | None = 
     )
 
     @app.exception_handler(GeneratorError)
-    async def generator_failed(request: Request, exc: GeneratorError) -> JSONResponse:
-        logger.warning("generator failed", extra={"path": request.url.path, "error": str(exc)})
+    async def generator_failed(_: Request, exc: GeneratorError) -> JSONResponse:
         return JSONResponse(status_code=502, content={"detail": str(exc)})
 
     @app.get("/health")

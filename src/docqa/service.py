@@ -9,7 +9,7 @@ from collections.abc import Sequence
 
 import anyio.to_thread
 
-from docqa.answer.base import NO_ANSWER, Generator, Passage
+from docqa.answer.base import NO_ANSWER, Generator, GeneratorError, Passage
 from docqa.answer.factory import build_generator
 from docqa.config import Settings
 from docqa.corpus import chunk_corpus, load_corpus
@@ -94,7 +94,21 @@ class QAService:
 
     async def ask(self, question: str, k: int | None = None) -> Answer:
         with tracer.start_as_current_span("docqa.ask") as span:
-            answer, reason = await self._ask(question, k or self.top_k)
+            try:
+                answer, reason = await self._ask(question, k or self.top_k)
+            except GeneratorError as exc:
+                # Logged here, inside the span, so the line carries the failed trace's id.
+                logger.warning(
+                    "ask failed",
+                    extra={
+                        "retriever": self.retriever.name,
+                        "generator": self.generator.name,
+                        "k": k or self.top_k,
+                        "error": str(exc),
+                        "question_chars": len(question),
+                    },
+                )
+                raise
             fields: dict[str, str | bool | int | float | None] = {
                 "retriever": answer.retriever,
                 "generator": answer.generator,
