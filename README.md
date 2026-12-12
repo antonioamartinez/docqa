@@ -123,7 +123,24 @@ the `claude-report-<set>` artifact. It reports and never gates. The service refu
 questions before calling a generator (section 3), so 30 of the 37 golden questions reach
 Claude; the 7 the corpus cannot answer are refused first.
 
-Results: not run yet. The table goes here after the first run.
+Results from the first run, on December 12, 2026 (golden set, hybrid retriever, the default
+model in `config.py`, commit `208393c`), next to the extractive baseline from the same table
+in section 2:
+
+| generator | R@1 | R@k | MRR | keyword recall | citation precision | abstention accuracy | refused answerable | p50 latency |
+|---|---|---|---|---|---|---|---|---|
+| extractive | 0.967 | 0.967 | 0.967 | 0.733 | 0.976 | 1.000 | 0 of 30 | 1 to 2 ms |
+| Claude | 0.967 | 0.967 | 0.967 | 0.856 | 0.980 | 0.973 | 1 of 30 | 1.6 s |
+
+Retrieval is identical in both rows because the generator never touches it. Claude raises
+keyword recall from 0.733 to 0.856 and keeps citation precision at 0.98. It declined 1 of the
+30 answerable questions, which costs one case of abstention accuracy (0.973, still above the
+0.95 floor). The coverage check refused all 7 unanswerable questions before Claude saw them,
+so this run says nothing about whether Claude would refuse them on its own. With 30
+answerable questions, one answer moves keyword recall by about three points, and this is one
+run. The generator also turns on the API's server-side fallback, so a question the requested
+model declines may be answered by a fallback model; the summary names only the model
+requested.
 
 ## Running it
 
@@ -453,10 +470,9 @@ Keyword-heavy technical questions are already ranked correctly without reranking
   calibration set has 32 questions, so the -0.7 threshold is a rough fit; a few hundred
   labelled questions would pin it down.
 * **The extractive generator cannot synthesize.** It quotes; it does not combine two
-  passages into one sentence. That is the job of the LLM providers, which I have not yet
-  scored against the golden set because doing so costs API calls (Claude) or a local GPU
-  (Ollama). The `score-claude` workflow (see "Scoring Claude" above) runs that comparison for
-  Claude when started by hand.
+  passages into one sentence. That is the job of the LLM providers. Claude has one scored run
+  on the golden set (see "Scoring Claude" above). Ollama has not been scored, because that
+  needs a local GPU.
 * **The index lives in memory** and is rebuilt at startup. That is fine for thousands of
   chunks. Beyond that, the `Retriever` protocol is where a vector database or a persisted
   BM25 index would plug in.
