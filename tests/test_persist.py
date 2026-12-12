@@ -94,7 +94,9 @@ def test_fingerprint_covers_chunk_fields_and_params(chunks):
     assert fingerprint(chunks, "dense-lsa", {"k1": 1.5, "b": 0.75}) != base
 
 
-@pytest.mark.parametrize("damage", ["truncate", "garbage", "wrong_shape", "wrong_columns"])
+@pytest.mark.parametrize(
+    "damage", ["truncate", "garbage", "wrong_shape", "wrong_columns", "no_components"]
+)
 def test_unreadable_or_inconsistent_file_is_rebuilt(chunks, tmp_path, damage):
     store = IndexStore(tmp_path)
     store.dense(chunks, lsa_dim=8)
@@ -108,6 +110,9 @@ def test_unreadable_or_inconsistent_file_is_rebuilt(chunks, tmp_path, damage):
             arrays = {name: data[name] for name in data.files}
         if damage == "wrong_shape":
             arrays["matrix"] = arrays["matrix"][:-1]
+        elif damage == "no_components":
+            arrays["components"] = arrays["components"][:0]
+            arrays["matrix"] = arrays["matrix"][:, :0]
         else:
             arrays["matrix"] = arrays["matrix"][:, :-1]
         np.savez(path, **arrays)
@@ -117,7 +122,10 @@ def test_unreadable_or_inconsistent_file_is_rebuilt(chunks, tmp_path, damage):
     _same_hits(DenseRetriever(chunks, LsaEmbedder(dim=8)), retriever)
 
 
-@pytest.mark.parametrize("damage", ["flat_postings", "unordered_offsets", "chunk_out_of_range"])
+@pytest.mark.parametrize(
+    "damage",
+    ["flat_postings", "unordered_offsets", "chunk_out_of_range", "zero_lengths", "zero_tf"],
+)
 def test_inconsistent_bm25_file_is_rebuilt(chunks, tmp_path, damage):
     store = IndexStore(tmp_path)
     store.bm25(chunks)
@@ -128,8 +136,12 @@ def test_inconsistent_bm25_file_is_rebuilt(chunks, tmp_path, damage):
         arrays["postings"] = arrays["postings"].ravel()
     elif damage == "unordered_offsets":
         arrays["offsets"][1], arrays["offsets"][2] = arrays["offsets"][2], arrays["offsets"][1]
-    else:
+    elif damage == "chunk_out_of_range":
         arrays["postings"][0, 0] = len(chunks)
+    elif damage == "zero_lengths":
+        arrays["lengths"][:] = 0
+    else:
+        arrays["postings"][0, 1] = 0
     np.savez(path, **arrays)
     again = IndexStore(tmp_path)
     retriever = again.bm25(chunks)
@@ -190,3 +202,5 @@ def test_lsa_array_round_trip_checks_shapes(chunks):
     assert restored.embed(probe) == pytest.approx(embedder.embed(probe))
     with pytest.raises(ValueError, match="inconsistent shapes"):
         LsaEmbedder.from_arrays({**arrays, "idf": arrays["idf"][:-1]}, dim=4)
+    with pytest.raises(ValueError, match="no components"):
+        LsaEmbedder.from_arrays({**arrays, "components": arrays["components"][:0]}, dim=4)

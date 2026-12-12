@@ -101,6 +101,11 @@ class BM25Retriever:
             raise ValueError("stored BM25 offsets do not match the postings")
         if len(rows) and (rows[:, 0].min() < 0 or rows[:, 0].max() >= len(chunks)):
             raise ValueError("stored BM25 postings point past the chunks")
+        if len(rows) and rows[:, 1].min() < 1:
+            raise ValueError("stored BM25 term frequencies must be at least 1")
+        expected = np.bincount(rows[:, 0], weights=rows[:, 1], minlength=len(chunks))
+        if not np.array_equal(np.asarray(lengths, dtype=np.float64), expected):
+            raise ValueError("stored BM25 lengths do not match the postings")
         postings = {
             term: [(int(i), int(tf)) for i, tf in rows[offsets[n] : offsets[n + 1]]]
             for n, term in enumerate(terms)

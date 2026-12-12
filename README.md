@@ -76,7 +76,7 @@ without it.
 
 ## Testing and evaluation
 
-The 144 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
+The 147 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
 SDK client and `httpx.MockTransport`, and the reranker against a fake encoder, so CI checks
 request shape, refusal handling and error mapping offline. On Python 3.12 and 3.13, CI runs
 `ruff format --check`, `ruff check`, `mypy --strict`, pytest with coverage (97% of the

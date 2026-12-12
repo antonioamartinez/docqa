@@ -86,11 +86,18 @@ class LsaEmbedder:
         components = np.asarray(arrays["components"], dtype=np.float64)
         if len(idf) != len(vocab) or components.ndim != 2 or components.shape[1] != len(vocab):
             raise ValueError("stored LSA model has inconsistent shapes")
+        if components.shape[0] < 1:
+            raise ValueError("stored LSA model has no components")
         embedder = cls(dim=dim)
         embedder._vocab = {term: i for i, term in enumerate(vocab)}
         embedder._idf = idf
         embedder._components = components
         return embedder
+
+    @property
+    def width(self) -> int:
+        """Columns in each embedding: the number of fitted components (0 before fit)."""
+        return int(self._components.shape[0])
 
     def embed(self, texts: Sequence[str]) -> FloatArray:
         if self._components.size == 0:
@@ -107,7 +114,8 @@ class DenseRetriever:
         """Fit `embedder` on the chunks and embed them, unless `matrix` is given.
 
         Pass `matrix` (one row per chunk) together with an already fitted embedder to reuse
-        a stored index; nothing is refitted then.
+        a stored index; nothing is refitted then. The caller checks that the matrix has as
+        many columns as the embedder produces (see `docqa.retrieval.persist`).
         """
         if not chunks:
             raise ValueError("DenseRetriever needs at least one chunk")
@@ -119,8 +127,6 @@ class DenseRetriever:
             matrix = embedder.embed(texts)
         elif matrix.ndim != 2 or matrix.shape[0] != len(self._chunks):
             raise ValueError("stored embedding matrix does not match the chunks")
-        elif matrix.shape[1] != embedder.embed([""]).shape[1]:
-            raise ValueError("stored embedding matrix does not match the embedder's components")
         self._matrix = matrix
 
     @property

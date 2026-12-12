@@ -114,6 +114,8 @@ class IndexStore:
             try:
                 embedder = LsaEmbedder.from_arrays(stored, dim=lsa_dim)
                 matrix = np.asarray(stored["matrix"], dtype=np.float64)
+                if matrix.ndim != 2 or matrix.shape[1] != embedder.width:
+                    raise ValueError("stored embedding matrix does not match the LSA components")
                 retriever = DenseRetriever(chunks, embedder, matrix=matrix)
             except (KeyError, ValueError, TypeError):
                 pass
