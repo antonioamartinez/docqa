@@ -76,10 +76,10 @@ without it.
 
 ## Testing and evaluation
 
-The 140 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
+The 163 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
 SDK client and `httpx.MockTransport`, and the reranker against a fake encoder, so CI checks
 request shape, refusal handling and error mapping offline. On Python 3.12 and 3.13, CI runs
-`ruff format --check`, `ruff check`, `mypy --strict`, pytest with coverage (98% of the
+`ruff format --check`, `ruff check`, `mypy --strict`, pytest with coverage (97% of the
 package), and then the evaluation gate.
 
 The gate is `docqa eval --gate`. It runs `data/eval/golden.jsonl` (30 answerable questions and
@@ -155,6 +155,7 @@ uv run docqa eval             # score all three retrievers on the golden set
 uv run docqa eval --cases data/eval/heldout.jsonl   # the same on the held-out set
 uv run docqa eval --rerank both   # the same, with and without the reranker
 uv run docqa calibrate        # fit the reranker's answer threshold
+uv run docqa index            # build the retrieval index once and save it (see below)
 uv run docqa crossval         # 5-fold cross-validation of the coverage threshold
 uv run pytest                 # tests (no network, no keys)
 ```
@@ -181,8 +182,37 @@ Configuration comes from environment variables with a `DOCQA_` prefix (see
 | `DOCQA_RERANK_CANDIDATES` | `10` | How many first-stage results the reranker rescores |
 | `DOCQA_RERANK_THRESHOLD` | `-0.7` | With reranking on, answer only above this reranker score; fit it with `docqa calibrate` |
 | `DOCQA_ABSTAIN_THRESHOLD` | `0.5` | Minimum question coverage before the service will answer |
+| `DOCQA_INDEX_DIR` | unset | Save the BM25 index and LSA matrix here and reuse them on the next start |
 | `DOCQA_ANTHROPIC_MODEL` | `claude-opus-5-5` | Used when the generator is `anthropic` (reads `ANTHROPIC_API_KEY`) |
 | `DOCQA_OLLAMA_URL` / `DOCQA_OLLAMA_MODEL` | `http://localhost:11434` / `llama3.2` | Used when the generator is `ollama` |
+
+### Saving the index
+
+By default the BM25 index and the LSA matrix are built in memory every time the service
+starts. `docqa index` builds them once and writes them to `.cache/index` (or `--index-dir`,
+or `DOCQA_INDEX_DIR`). With `DOCQA_INDEX_DIR` set, `serve`, `ask` and `eval` load the saved
+files instead of rebuilding:
+
+```bash
+uv run docqa index
+# bm25: built and saved to .cache/index/bm25.npz
+# dense-lsa: built and saved to .cache/index/dense-lsa.npz
+DOCQA_INDEX_DIR=.cache/index uv run docqa serve
+```
+
+Each file stores a SHA-256 of the chunks (ids, titles, sections and text), the build
+parameters (BM25's k1 and b, `DOCQA_LSA_DIM`) and the source of the modules that tokenize and
+build the index. Editing, adding or removing a document, changing chunking or the LSA
+dimension, or changing the tokenizer makes the hash differ, and that component is rebuilt and
+the file replaced on the next start. A missing or damaged file is rebuilt the same way. The
+files are plain `.npz` arrays loaded with `allow_pickle=False`, so loading one runs no code.
+The loaded objects are the same `BM25Retriever` and `DenseRetriever` classes, so everything
+behind the `Retriever` protocol works unchanged, reranking included.
+
+On the bundled corpus (502 chunks), one run in a Linux container took about 0.4 s in
+`QAService.from_settings` with the index built in memory and about 0.07 s with it loaded from
+disk. The saved files take about 5 MB. The corpus is still read and chunked at startup,
+because the hash is computed from the chunks.
 
 ## API
 
@@ -508,9 +538,11 @@ Keyword-heavy technical questions are already ranked correctly without reranking
   passages into one sentence. That is the job of the LLM providers. Claude has one scored run
   on the golden set (see "Scoring Claude" above). Ollama has not been scored, because that
   needs a local GPU.
-* **The index lives in memory** and is rebuilt at startup. That is fine for thousands of
-  chunks. Beyond that, the `Retriever` protocol is where a vector database or a persisted
-  BM25 index would plug in.
+* **The index is held in memory while the service runs.** `docqa index` saves it to disk so
+  startup can skip rebuilding it (see "Saving the index"), but every query still searches
+  in-memory structures, and LSA compares the question against every chunk. That is fine for
+  thousands of chunks. Beyond that, the `Retriever` protocol is where a vector database would
+  plug in.
 
 ## Project layout
 
@@ -519,10 +551,11 @@ src/docqa/
   api.py            FastAPI app factory and routes
   service.py        retrieve, decide, generate, verify
   corpus.py         loading and heading-aware chunking
-  retrieval/        BM25, LSA dense, hybrid (RRF), cross-encoder reranking, term statistics
+  retrieval/        BM25, LSA dense, hybrid (RRF), cross-encoder reranking, term statistics,
+                    saving and loading the index (persist.py)
   answer/           extractive, Anthropic and Ollama generators, prompt
   eval/             dataset schema, metrics, runner, threshold calibration, cross-validation
-  cli.py            docqa serve | ask | eval | calibrate | crossval
+  cli.py            docqa serve | ask | eval | calibrate | crossval | index
 data/corpus/        sample documents (public domain PEPs)
 data/eval/          golden, hard, calibration and held-out sets, CI thresholds
 tests/              unit, API and evaluation tests with fake providers

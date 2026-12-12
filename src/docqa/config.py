@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     chunk_words: int = Field(default=160, ge=20)
     overlap_words: int = Field(default=30, ge=0)
     lsa_dim: int = Field(default=96, ge=2)
+    # Off by default: the index is built in memory at startup. Set a directory to save the
+    # BM25 index and LSA matrix there and reuse them while the corpus and settings match.
+    index_dir: Path | None = None
 
     # Off by default: the cross-encoder needs the optional 'rerank' extra and a model download.
     reranker: RerankerKind = "none"
