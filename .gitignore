@@ -13,3 +13,4 @@ eval-report.json
 .env
 .cache/
 rerank-*.json
+claude-report.json
