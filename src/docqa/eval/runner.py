@@ -94,6 +94,15 @@ async def run_eval(
     # Sequential on purpose: latency numbers stay comparable and a remote provider is not
     # hit with a burst of parallel requests.
     results = [await run_case(service, case, k) for case in cases]
+    return summarize(
+        results, retriever=service.retriever.name, generator=service.generator.name, k=k
+    )
+
+
+def summarize(
+    results: Sequence[CaseResult], *, retriever: str, generator: str, k: int
+) -> EvalReport:
+    """Aggregate per-case results into a report. Cross-validation pools folds through this."""
     ans = [r for r in results if r.answerable]
     unans = [r for r in results if not r.answerable]
     answered = [r for r in ans if not r.abstained]
@@ -106,8 +115,8 @@ async def run_eval(
         return round(x, 4)
 
     return EvalReport(
-        retriever=service.retriever.name,
-        generator=service.generator.name,
+        retriever=retriever,
+        generator=generator,
         k=k,
         cases=len(results),
         answerable=len(ans),
@@ -124,7 +133,7 @@ async def run_eval(
         abstention_accuracy=r4(m.precision(correct_decisions, len(results))),
         latency_p50_ms=r4(m.percentile(latencies, 50)),
         latency_p95_ms=r4(m.percentile(latencies, 95)),
-        results=results,
+        results=list(results),
     )
 
 

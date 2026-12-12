@@ -10,8 +10,8 @@ in memory from a folder of documents each time the service starts.
 flowchart LR
     subgraph callers["Callers"]
         api["api.create_app<br/>FastAPI routes"]
-        cli["cli.main<br/>serve, ask, eval, calibrate"]
-        runner["eval.runner.run_eval<br/>eval.calibrate"]
+        cli["cli.main<br/>serve, ask, eval, calibrate, crossval"]
+        runner["eval.runner.run_eval<br/>eval.calibrate, eval.crossval"]
     end
 
     settings["config.Settings<br/>DOCQA_* env vars"]
@@ -138,5 +138,7 @@ tuned against.
 
 Consequences: a quality regression fails a pull request the same way a broken test does. The
 floors were set while reading failures on the same golden set they gate, so they are
-optimistic; the held-out set measures by how much. The sets are small enough that one
+optimistic; the held-out set measures by how much. `docqa crossval` fits the coverage
+threshold with k-fold cross-validation on the golden set and reports the held-out folds,
+which separates the optimism of that one fitted number from the optimism of the questions. The sets are small enough that one
 question moves a metric by several points.
