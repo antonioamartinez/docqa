@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import math
 from collections import Counter, defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+
+import numpy as np
+import numpy.typing as npt
 
 from docqa.models import Chunk, ScoredChunk
 from docqa.text import tokenize
@@ -20,16 +23,29 @@ class BM25Retriever:
     def __init__(self, chunks: Sequence[Chunk], *, k1: float = 1.5, b: float = 0.75) -> None:
         if not chunks:
             raise ValueError("BM25Retriever needs at least one chunk")
+        postings: dict[str, list[tuple[int, int]]] = defaultdict(list)
+        lengths: list[int] = []
+        for idx, chunk in enumerate(chunks):
+            counts = Counter(tokenize(chunk.index_text))
+            lengths.append(sum(counts.values()))
+            for term, tf in counts.items():
+                postings[term].append((idx, tf))
+        self._set_index(chunks, postings, lengths, k1=k1, b=b)
+
+    def _set_index(
+        self,
+        chunks: Sequence[Chunk],
+        postings: Mapping[str, list[tuple[int, int]]],
+        lengths: list[int],
+        *,
+        k1: float,
+        b: float,
+    ) -> None:
         self._chunks = list(chunks)
         self.k1 = k1
         self.b = b
-        self._postings: dict[str, list[tuple[int, int]]] = defaultdict(list)
-        self._lengths: list[int] = []
-        for idx, chunk in enumerate(self._chunks):
-            counts = Counter(tokenize(chunk.index_text))
-            self._lengths.append(sum(counts.values()))
-            for term, tf in counts.items():
-                self._postings[term].append((idx, tf))
+        self._postings = dict(postings)
+        self._lengths = lengths
         n = len(self._chunks)
         self._avg_len = sum(self._lengths) / n
         self.idf: dict[str, float] = {
@@ -37,6 +53,49 @@ class BM25Retriever:
             for term, p in self._postings.items()
         }
         self._max_idf = math.log(1 + (n + 0.5) / 0.5)
+
+    def to_arrays(self) -> dict[str, npt.NDArray[np.generic]]:
+        """The tokenized index as flat arrays, for `docqa.retrieval.persist`.
+
+        Postings are stored term by term: `offsets[i]:offsets[i + 1]` slices `postings` for
+        `terms[i]`, and each posting row is (chunk index, term frequency).
+        """
+        terms = sorted(self._postings)
+        offsets = np.zeros(len(terms) + 1, dtype=np.int64)
+        rows: list[tuple[int, int]] = []
+        for i, term in enumerate(terms):
+            rows.extend(self._postings[term])
+            offsets[i + 1] = len(rows)
+        return {
+            "terms": np.array(terms, dtype=np.str_),
+            "offsets": offsets,
+            "postings": np.array(rows, dtype=np.int64).reshape(-1, 2),
+            "lengths": np.array(self._lengths, dtype=np.int64),
+        }
+
+    @classmethod
+    def from_arrays(
+        cls,
+        chunks: Sequence[Chunk],
+        arrays: Mapping[str, npt.NDArray[np.generic]],
+        *,
+        k1: float = 1.5,
+        b: float = 0.75,
+    ) -> BM25Retriever:
+        """Rebuild a retriever from `to_arrays` output without tokenizing the chunks again."""
+        lengths = [int(n) for n in arrays["lengths"]]
+        if not chunks or len(lengths) != len(chunks):
+            raise ValueError("stored BM25 index does not match the chunks")
+        terms = [str(t) for t in arrays["terms"]]
+        offsets = arrays["offsets"]
+        rows = arrays["postings"]
+        postings = {
+            term: [(int(i), int(tf)) for i, tf in rows[offsets[n] : offsets[n + 1]]]
+            for n, term in enumerate(terms)
+        }
+        retriever = cls.__new__(cls)
+        retriever._set_index(chunks, postings, lengths, k1=k1, b=b)
+        return retriever
 
     @property
     def chunks(self) -> Sequence[Chunk]:

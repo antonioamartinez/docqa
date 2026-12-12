@@ -17,6 +17,7 @@ from docqa.models import Answer, Chunk, Citation, Document, ScoredChunk
 from docqa.observability import logger, tracer
 from docqa.retrieval.base import Retriever
 from docqa.retrieval.factory import build_reranker, build_retriever, with_reranker
+from docqa.retrieval.persist import IndexStore
 from docqa.retrieval.rerank import Reranker, RerankingRetriever
 from docqa.retrieval.stats import TermStats
 from docqa.text import split_sentences
@@ -64,7 +65,12 @@ class QAService:
         stats = TermStats(chunks)
         reranker = reranker or build_reranker(settings)
         retriever = with_reranker(
-            build_retriever(settings.retriever, chunks, lsa_dim=settings.lsa_dim),
+            build_retriever(
+                settings.retriever,
+                chunks,
+                lsa_dim=settings.lsa_dim,
+                store=IndexStore(settings.index_dir) if settings.index_dir else None,
+            ),
             reranker,
             candidates=settings.rerank_candidates,
         )
