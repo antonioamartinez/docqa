@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Protocol
 
 from docqa.models import Chunk, ScoredChunk
+from docqa.observability import tracer
 from docqa.retrieval.base import Retriever
 
 DEFAULT_RERANK_MODEL = "Xenova/ms-marco-MiniLM-L-6-v2"
@@ -100,6 +101,9 @@ class RerankingRetriever:
         pool = self.base.search(query, max(k, self.candidates))
         if not pool:
             return []
-        scores = self.reranker.score(query, [h.chunk.index_text for h in pool])
+        with tracer.start_as_current_span("docqa.rerank") as span:
+            span.set_attribute("docqa.reranker", self.reranker.name)
+            span.set_attribute("docqa.candidates", len(pool))
+            scores = self.reranker.score(query, [h.chunk.index_text for h in pool])
         order = sorted(range(len(pool)), key=lambda i: (-scores[i], i))[:k]
         return [ScoredChunk(chunk=pool[i].chunk, score=scores[i]) for i in order]
