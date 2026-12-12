@@ -104,6 +104,27 @@ pipeline on the same floors, and reports a harder set of reworded questions
 Docker image and fails unless `/health` responds within about 30 seconds. Per-question reports
 are uploaded as CI artifacts.
 
+### Scoring Claude
+
+Every job above uses the extractive generator, so none of them costs anything. The Claude
+generator has its own workflow, `.github/workflows/score-claude.yml`, which only runs when
+started by hand because each answered question is a paid API call. It needs an
+`ANTHROPIC_API_KEY` repository secret and stops before installing anything if the secret is
+missing. Start it from the Actions tab or with:
+
+```bash
+gh workflow run score-claude.yml -f cases=golden          # or heldout, hard
+gh workflow run score-claude.yml -f model=claude-opus-5-5 # pick the model; blank uses the default
+```
+
+It runs `docqa eval --retriever hybrid` with `DOCQA_GENERATOR=anthropic` on the chosen set,
+writes the summary table to the run's summary page, and uploads the per-question report as
+the `claude-report-<set>` artifact. It reports and never gates. The service refuses some
+questions before calling a generator (section 3), so on the golden set at most 37 questions
+reach Claude, and usually fewer.
+
+Results: not run yet. The table goes here after the first run.
+
 ## Running it
 
 You need Python 3.12 or newer and [uv](https://docs.astral.sh/uv/).
@@ -385,8 +406,8 @@ Keyword-heavy technical questions are already ranked correctly without reranking
 * **The extractive generator cannot synthesize.** It quotes; it does not combine two
   passages into one sentence. That is the job of the LLM providers, which I have not yet
   scored against the golden set because doing so costs API calls (Claude) or a local GPU
-  (Ollama). `DOCQA_GENERATOR=anthropic uv run docqa eval --retriever hybrid` produces that
-  comparison.
+  (Ollama). The `score-claude` workflow (see "Scoring Claude" above) runs that comparison for
+  Claude when started by hand.
 * **The index lives in memory** and is rebuilt at startup. That is fine for thousands of
   chunks. Beyond that, the `Retriever` protocol is where a vector database or a persisted
   BM25 index would plug in.
