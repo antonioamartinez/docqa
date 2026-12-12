@@ -76,7 +76,7 @@ without it.
 
 ## Testing and evaluation
 
-The 106 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
+The 124 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
 SDK client and `httpx.MockTransport`, and the reranker against a fake encoder, so CI checks
 request shape, refusal handling and error mapping offline. On Python 3.12 and 3.13, CI runs
 `ruff format --check`, `ruff check`, `mypy --strict`, pytest with coverage (97% of the
@@ -176,6 +176,55 @@ Configuration comes from environment variables with a `DOCQA_` prefix (see
 FastAPI publishes the OpenAPI schema at `/openapi.json` and interactive docs at `/docs`.
 Invalid input returns 422. If an LLM provider fails, the API returns 502 with the reason,
 not a 500 with a stack trace.
+
+## Tracing and logs
+
+Tracing is off by default, and nothing needs a collector to run or test. The package depends
+on `opentelemetry-api`, whose default tracer records nothing. Install the `otel` extra (the
+Docker image already has it) and set `DOCQA_TRACING` to switch it on:
+
+```bash
+uv sync --extra otel
+DOCQA_TRACING=console uv run docqa ask "Which quotes should be used around docstrings?"
+DOCQA_TRACING=otlp OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 uv run docqa serve
+```
+
+`console` prints finished spans to stderr. `otlp` sends them over OTLP/HTTP and reads the
+standard `OTEL_EXPORTER_OTLP_*` variables for the endpoint, headers and timeout, so it works
+with the OpenTelemetry Collector, Jaeger or any backend that takes OTLP. `OTEL_SERVICE_NAME`
+overrides the service name, which defaults to `docqa`.
+
+Each question produces one trace:
+
+```text
+docqa.ask        retriever, generator, k, abstained, abstain_reason, grounded,
+ |               coverage, relevance, citations, dropped_citations, latency_ms
+ +- docqa.retrieve   retriever, k, hits
+ |   +- docqa.rerank     reranker, candidates (only with DOCQA_RERANKER set)
+ +- docqa.generate   generator, passages, abstained (skipped when the service refuses early)
+```
+
+All attributes carry a `docqa.` prefix. `abstain_reason` says which check refused: `coverage`,
+`relevance` (the reranker score), `no_hits` or `generator`. A provider failure marks
+`docqa.generate` and `docqa.ask` as errors with the exception attached. `POST /search` emits
+`docqa.retrieve` on its own.
+
+`docqa serve` writes logs to stderr as one JSON object per line: `service ready` at startup,
+`ask finished` per question with the span's fields plus `question_chars`, and `ask failed`
+when the Claude or Ollama call fails (the API then returns 502). With tracing on, `ask finished` and
+`ask failed` also carry the `trace_id` and `span_id` of their trace, so a slow, refused or
+failed question in the logs leads straight to its spans. With tracing off there are no ids.
+Neither logs nor spans contain the question text, only its length (`question_chars`), since
+questions can hold things users would not want stored. Uvicorn's own access log keeps its
+usual format.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DOCQA_TRACING` | `off` | `off`, `console` or `otlp` (the last two need `uv sync --extra otel`) |
+| `DOCQA_LOG_FORMAT` | `json` | `json` or `text` |
+| `DOCQA_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` (any case) |
+
+The code is in `src/docqa/observability.py`.
 
 ## Design notes
 

@@ -10,11 +10,12 @@ WORKDIR /app
 
 # Dependencies first, so source edits do not invalidate this layer. The image leaves out the
 # optional reranker (onnxruntime plus a model download); add `--extra rerank` to include it.
+# The `otel` extra is in so DOCQA_TRACING=otlp works without a rebuild; tracing is off unless set.
 COPY pyproject.toml uv.lock README.md ./
-RUN uv sync --locked --no-dev --extra anthropic --no-install-project
+RUN uv sync --locked --no-dev --extra anthropic --extra otel --no-install-project
 
 COPY src ./src
-RUN uv sync --locked --no-dev --extra anthropic --no-editable
+RUN uv sync --locked --no-dev --extra anthropic --extra otel --no-editable
 
 # ---- runtime stage: no build tools, non-root user ----------------------------------
 FROM python:3.13-slim

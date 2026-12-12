@@ -5,12 +5,15 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 RetrieverKind = Literal["bm25", "dense", "hybrid"]
 GeneratorKind = Literal["extractive", "anthropic", "ollama"]
 RerankerKind = Literal["none", "cross-encoder"]
+TracingKind = Literal["off", "otlp", "console"]
+LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
+LogFormat = Literal["json", "text"]
 
 
 class Settings(BaseSettings):
@@ -43,3 +46,14 @@ class Settings(BaseSettings):
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.2"
     request_timeout_s: float = 60.0
+
+    # Off by default: spans are no-ops and no collector is needed. "otlp" and "console" need
+    # the optional 'otel' extra; "otlp" reads the standard OTEL_EXPORTER_OTLP_* variables.
+    tracing: TracingKind = "off"
+    log_level: LogLevel = "INFO"
+    log_format: LogFormat = "json"
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _upper_log_level(cls, value: object) -> object:
+        return value.upper() if isinstance(value, str) else value

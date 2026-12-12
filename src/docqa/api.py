@@ -21,6 +21,7 @@ from docqa.models import (
     SearchRequest,
     SearchResponse,
 )
+from docqa.observability import logger
 from docqa.service import QAService
 
 
@@ -37,7 +38,16 @@ def create_app(settings: Settings | None = None, *, service: QAService | None = 
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        app.state.service = service or QAService.from_settings(settings or Settings())
+        app.state.service = svc = service or QAService.from_settings(settings or Settings())
+        logger.info(
+            "service ready",
+            extra={
+                "documents": len(svc.documents),
+                "chunks": len(svc.chunks),
+                "retriever": svc.retriever.name,
+                "generator": svc.generator.name,
+            },
+        )
         yield
         aclose = getattr(app.state.service.generator, "aclose", None)
         if aclose is not None:

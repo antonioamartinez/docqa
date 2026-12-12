@@ -9,11 +9,12 @@ from collections.abc import Sequence
 
 import anyio.to_thread
 
-from docqa.answer.base import NO_ANSWER, Generator, Passage
+from docqa.answer.base import NO_ANSWER, Generator, GeneratorError, Passage
 from docqa.answer.factory import build_generator
 from docqa.config import Settings
 from docqa.corpus import chunk_corpus, load_corpus
 from docqa.models import Answer, Chunk, Citation, Document, ScoredChunk
+from docqa.observability import logger, tracer
 from docqa.retrieval.base import Retriever
 from docqa.retrieval.factory import build_reranker, build_retriever, with_reranker
 from docqa.retrieval.rerank import Reranker, RerankingRetriever
@@ -82,12 +83,54 @@ class QAService:
         return self.retriever.chunks
 
     async def search(self, query: str, k: int) -> list[ScoredChunk]:
-        # Ranking is CPU-bound numpy/dict work; keep it off the event loop.
-        return await anyio.to_thread.run_sync(self.retriever.search, query, k)
+        with tracer.start_as_current_span("docqa.retrieve") as span:
+            span.set_attribute("docqa.retriever", self.retriever.name)
+            span.set_attribute("docqa.k", k)
+            # Ranking is CPU-bound numpy/dict work; keep it off the event loop. The worker
+            # thread inherits the span context, so a rerank span nests under this one.
+            hits = await anyio.to_thread.run_sync(self.retriever.search, query, k)
+            span.set_attribute("docqa.hits", len(hits))
+            return hits
 
     async def ask(self, question: str, k: int | None = None) -> Answer:
+        with tracer.start_as_current_span("docqa.ask") as span:
+            try:
+                answer, reason = await self._ask(question, k or self.top_k)
+            except GeneratorError as exc:
+                # Logged here, inside the span, so the line carries the failed trace's id.
+                logger.warning(
+                    "ask failed",
+                    extra={
+                        "retriever": self.retriever.name,
+                        "generator": self.generator.name,
+                        "k": k or self.top_k,
+                        "error": str(exc),
+                        "question_chars": len(question),
+                    },
+                )
+                raise
+            fields: dict[str, str | bool | int | float | None] = {
+                "retriever": answer.retriever,
+                "generator": answer.generator,
+                "k": k or self.top_k,
+                "abstained": answer.abstained,
+                "abstain_reason": reason,
+                "grounded": answer.grounded,
+                "coverage": answer.coverage,
+                "relevance": answer.relevance,
+                "citations": len(answer.citations),
+                "dropped_citations": len(answer.dropped_citations),
+                "latency_ms": answer.latency_ms,
+            }
+            span.set_attributes({f"docqa.{k}": v for k, v in fields.items() if v is not None})
+            # The question text stays out of logs and spans; it may be sensitive.
+            logger.info("ask finished", extra={**fields, "question_chars": len(question)})
+            return answer
+
+    async def _ask(self, question: str, k: int) -> tuple[Answer, str | None]:
+        """Run the pipeline. Returns the answer and, if it abstained, which check refused."""
         started = time.perf_counter()
-        hits = await self.search(question, k or self.top_k)
+        hits = await self.search(question, k)
         coverage = max(
             (self.stats.coverage(question, h.chunk.index_text) for h in hits), default=0.0
         )
@@ -117,25 +160,32 @@ class QAService:
         # answer built on passages that do not support the question. With a reranker and a
         # calibrated threshold, its score decides; otherwise the word-coverage check does.
         if relevance is not None and self.relevance_threshold is not None:
-            supported = relevance >= self.relevance_threshold
+            supported, check = relevance >= self.relevance_threshold, "relevance"
         else:
-            supported = coverage >= self.abstain_threshold
+            supported, check = coverage >= self.abstain_threshold, "coverage"
         if not hits or not supported:
-            return finish(answer=NO_ANSWER, abstained=True, grounded=False, citations=[])
+            refused = finish(answer=NO_ANSWER, abstained=True, grounded=False, citations=[])
+            return refused, "no_hits" if not hits else check
 
         passages = [Passage(number=i, chunk=h.chunk) for i, h in enumerate(hits, start=1)]
-        draft = await self.generator.generate(question, passages)
+        with tracer.start_as_current_span("docqa.generate") as span:
+            span.set_attribute("docqa.generator", self.generator.name)
+            span.set_attribute("docqa.passages", len(passages))
+            draft = await self.generator.generate(question, passages)
+            span.set_attribute("docqa.abstained", draft.abstained)
         if draft.abstained:
-            return finish(answer=NO_ANSWER, abstained=True, grounded=False, citations=[])
+            refused = finish(answer=NO_ANSWER, abstained=True, grounded=False, citations=[])
+            return refused, "generator"
 
         citations, dropped = _resolve_citations(draft.text, passages)
-        return finish(
+        answer = finish(
             answer=draft.text,
             abstained=False,
             grounded=bool(citations) and not dropped and _every_sentence_cited(draft.text),
             citations=citations,
             dropped_citations=dropped,
         )
+        return answer, None
 
 
 def _every_sentence_cited(text: str) -> bool:

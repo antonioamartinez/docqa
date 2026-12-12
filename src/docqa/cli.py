@@ -18,15 +18,23 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     import uvicorn
 
     from docqa.api import create_app
+    from docqa.observability import configure_logging, configure_tracing
 
-    uvicorn.run(create_app(Settings()), host=args.host, port=args.port)
+    settings = Settings()
+    configure_logging(settings)
+    configure_tracing(settings)
+    uvicorn.run(create_app(settings), host=args.host, port=args.port)
     return 0
 
 
 def _cmd_ask(args: argparse.Namespace) -> int:
+    from docqa.observability import configure_tracing
     from docqa.service import QAService
 
-    service = QAService.from_settings(Settings())
+    # Tracing only: stdout carries the answer, and log lines on stderr would add nothing.
+    settings = Settings()
+    configure_tracing(settings)
+    service = QAService.from_settings(settings)
     answer = asyncio.run(service.ask(args.question))
     print(answer.model_dump_json(indent=2))
     return 0
