@@ -109,6 +109,36 @@ def _cmd_index(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_crossval(args: argparse.Namespace) -> int:
+    from docqa.eval.crossval import cross_validate, render_crossval
+    from docqa.eval.dataset import load_cases
+    from docqa.service import QAService
+
+    base = Settings()
+    if base.reranker != "none":
+        print(
+            "crossval fits the word-coverage threshold, which only decides with reranking off; "
+            "unset DOCQA_RERANKER",
+            file=sys.stderr,
+        )
+        return 1
+    settings = base.model_copy(update={"retriever": args.retriever or base.retriever})
+    service = QAService.from_settings(settings)
+    cases = load_cases(args.cases)
+    report = asyncio.run(cross_validate(service, cases, folds=args.folds, seed=args.seed))
+
+    print(
+        f"{args.folds}-fold cross-validation of DOCQA_ABSTAIN_THRESHOLD on {args.cases}: "
+        f"{len(cases)} cases, seed {args.seed}, retriever={settings.retriever}, "
+        f"generator={service.generator.name}\n"
+    )
+    print(render_crossval(report))
+    if args.json:
+        args.json.write_text(report.model_dump_json(indent=2), encoding="utf-8")
+        print(f"\nfull report written to {args.json}")
+    return 0
+
+
 def _cmd_calibrate(args: argparse.Namespace) -> int:
     from docqa.eval.calibrate import accuracy_at, choose_threshold, collect
     from docqa.eval.dataset import load_cases
@@ -197,6 +227,19 @@ def build_parser() -> argparse.ArgumentParser:
         help="which retriever's index to build (default: DOCQA_RETRIEVER)",
     )
     idx.set_defaults(func=_cmd_index)
+
+    cv = sub.add_parser(
+        "crossval",
+        help="k-fold cross-validate the word-coverage answer threshold and report held-out scores",
+    )
+    cv.add_argument("--cases", type=Path, default=Path("data/eval/golden.jsonl"))
+    cv.add_argument("--folds", type=int, default=5)
+    cv.add_argument("--seed", type=int, default=0, help="seed for assigning cases to folds")
+    cv.add_argument(
+        "--retriever", choices=RETRIEVERS, help="default: DOCQA_RETRIEVER (hybrid unless set)"
+    )
+    cv.add_argument("--json", type=Path, help="write the full report, per fold and per case")
+    cv.set_defaults(func=_cmd_crossval)
 
     cal = sub.add_parser(
         "calibrate", help="fit the reranker score threshold for answering (needs the reranker)"
