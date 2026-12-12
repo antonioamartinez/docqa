@@ -45,6 +45,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: uv run docqa eval --cases data/eval/heldout.jsonl --json heldout-report.json
 
+      - name: Cross-validated coverage threshold (reported, not gated)
+        if: ${{ !cancelled() }}
+        run: uv run docqa crossval --json crossval-report.json
+
       - name: Upload evaluation report
         if: always() && matrix.python-version == '3.13'
         uses: actions/upload-artifact@v7
@@ -53,6 +57,7 @@ jobs:
           path: |
             eval-report.json
             heldout-report.json
+            crossval-report.json
 
   rerank:
     # Scores the cross-encoder reranker against the same sets. It runs a real model (about
