@@ -133,7 +133,35 @@ async def run_eval(
     # Sequential on purpose: latency numbers stay comparable and a remote provider is not
     # hit with a burst of parallel requests.
     results = [await run_case(service, case, k, judge) for case in cases]
-    cases_with_reference = {c.id: c.reference is not None for c in cases}
+    summary = None
+    if judge is not None:
+        with_reference = {c.id for c in cases if c.reference is not None}
+        referenced = [r for r in results if r.answerable and r.id in with_reference]
+        scored = [r.judge_score for r in referenced if r.judge_score is not None]
+        summary = JudgeSummary(
+            judge=judge.name,
+            judged=len(scored),
+            errors=len(referenced) - len(scored),
+            score=round(m.mean(scored), 4) if scored else None,
+        )
+    return summarize(
+        results,
+        retriever=service.retriever.name,
+        generator=service.generator.name,
+        k=k,
+        judge=summary,
+    )
+
+
+def summarize(
+    results: Sequence[CaseResult],
+    *,
+    retriever: str,
+    generator: str,
+    k: int,
+    judge: JudgeSummary | None = None,
+) -> EvalReport:
+    """Aggregate per-case results into a report. Cross-validation pools folds through this."""
     ans = [r for r in results if r.answerable]
     unans = [r for r in results if not r.answerable]
     answered = [r for r in ans if not r.abstained]
@@ -145,20 +173,9 @@ async def run_eval(
     def r4(x: float) -> float:
         return round(x, 4)
 
-    summary = None
-    if judge is not None:
-        referenced = [r for r in ans if cases_with_reference.get(r.id)]
-        scored = [r.judge_score for r in referenced if r.judge_score is not None]
-        summary = JudgeSummary(
-            judge=judge.name,
-            judged=len(scored),
-            errors=len(referenced) - len(scored),
-            score=r4(m.mean(scored)) if scored else None,
-        )
-
     return EvalReport(
-        retriever=service.retriever.name,
-        generator=service.generator.name,
+        retriever=retriever,
+        generator=generator,
         k=k,
         cases=len(results),
         answerable=len(ans),
@@ -175,8 +192,8 @@ async def run_eval(
         abstention_accuracy=r4(m.precision(correct_decisions, len(results))),
         latency_p50_ms=r4(m.percentile(latencies, 50)),
         latency_p95_ms=r4(m.percentile(latencies, 95)),
-        results=results,
-        judge=summary,
+        results=list(results),
+        judge=judge,
     )
 
 

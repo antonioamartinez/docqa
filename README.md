@@ -76,7 +76,7 @@ without it.
 
 ## Testing and evaluation
 
-The 146 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
+The 162 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
 SDK client and `httpx.MockTransport`, and the reranker against a fake encoder, so CI checks
 request shape, refusal handling and error mapping offline. On Python 3.12 and 3.13, CI runs
 `ruff format --check`, `ruff check`, `mypy --strict`, pytest with coverage (98% of the
@@ -96,6 +96,8 @@ fails the build if any metric falls below its floor in `data/eval/thresholds.jso
 
 The same job then runs `data/eval/heldout.jsonl` and reports it without gating. It asks 37
 new questions about the same documents (section 2 explains why it exists and what it shows).
+It also runs `docqa crossval`, which cross-validates the word-coverage answer threshold on the
+golden set and reports the held-out folds, also without gating.
 
 A second job runs the real cross-encoder. It refits the answer threshold on
 `data/eval/calibration.jsonl`, a set the reported numbers never use, gates the reranked
@@ -184,6 +186,7 @@ uv run docqa eval             # score all three retrievers on the golden set
 uv run docqa eval --cases data/eval/heldout.jsonl   # the same on the held-out set
 uv run docqa eval --rerank both   # the same, with and without the reranker
 uv run docqa calibrate        # fit the reranker's answer threshold
+uv run docqa crossval         # 5-fold cross-validation of the coverage threshold
 uv run pytest                 # tests (no network, no keys)
 ```
 
@@ -372,6 +375,36 @@ The held-out set is reported in CI, never gated, and nothing should be tuned aga
 a change is made to fix one of its failures, it is no longer held out and needs replacing with
 new questions.
 
+**Is the answer threshold part of the flattery?** `docqa crossval` tests that one number. It
+splits the 37 golden questions into 5 folds with the unanswerable ones spread across them,
+fits the coverage threshold on 4 folds with the same rule `docqa calibrate` uses, answers the
+fifth fold through the real service with that threshold, and pools the five held-out folds
+into one report. No question is scored by a threshold fitted on it. Hybrid retriever,
+extractive generator, `k = 4`, seed 0:
+
+| threshold | value | scored on | keyword recall | citation precision | abstention accuracy | refused answerable | refused unanswerable |
+|---|---|---|---|---|---|---|---|
+| configured | 0.500 | all 37 | 0.733 | 0.976 | 1.000 | 0 of 30 | 7 of 7 |
+| fitted on all 37 | 0.522 | the same 37 | 0.733 | 0.976 | 1.000 | 0 of 30 | 7 of 7 |
+| 5-fold | 0.503 to 0.522 | held-out folds | 0.733 | 0.976 | 1.000 | 0 of 30 | 7 of 7 |
+
+The held-out folds score the same as the in-sample fit. On the golden set every answerable
+question has coverage of at least 0.570 and every unanswerable one at most 0.475, so any cut in
+that gap separates them, and each fold's cut lands in it. Seeds 1 to 3, 10 folds and
+leave-one-out (37 folds) gave the same held-out scores, and BM25's held-out scores also matched
+its in-sample ones. Dense (LSA) is the one retriever where the in-sample fit flatters: fitted
+on all 37 its threshold is 0.380 and abstention accuracy 0.973, while the 5-fold held-out
+folds get 0.946.
+
+So the drop on the held-out set (1.000 to 0.892 above) does not come from fitting 0.5 to the
+golden questions. It comes from the questions themselves: the held-out set has answerable
+questions below 0.5 and near-misses above it, which the golden set does not. Cross-validation
+cannot fix that, and the other choices made while reading golden failures (the sentence
+filters, the floors in `thresholds.json`) are not refitted per fold. The remedy is more
+labelled questions. The reranker's threshold is already fitted on its own calibration set
+(section 4), so `crossval` covers only the coverage check and refuses to run with
+`DOCQA_RERANKER` set.
+
 ### 3. Decide whether to answer before generating, then verify the citations after
 
 Before any generator runs, the service computes **coverage**: the IDF-weighted share of the
@@ -488,11 +521,13 @@ Keyword-heavy technical questions are already ranked correctly without reranking
 
 ## Limitations and what I would do next
 
-* **The thresholds were tuned on the same 37 questions they gate.** The fixes above came
-  from reading failures on this set, so the numbers are optimistic. The held-out set
-  (section 2) measures the gap: abstention accuracy drops from 1.000 to 0.892 on new
-  questions, below the floor. The hard and held-out sets are reported, not gated, but with
-  24 and 30 answerable questions one case moves R@1 by three to four points.
+* **The golden numbers are optimistic.** The fixes above came from reading failures on the
+  same 37 questions the gate scores. Cross-validating the coverage threshold (section 2)
+  shows the threshold is not where the optimism comes from: held-out folds score the same as
+  the in-sample fit. The held-out set still measures a gap: abstention accuracy drops from
+  1.000 to 0.892 on new questions, below the floor. The hard and held-out sets are reported,
+  not gated, but with 24 and 30 answerable questions one case moves R@1 by three to four
+  points.
 * **Keyword recall undercounts correct answers.** "Assigning to fields will generate an
   exception" is right for the frozen dataclass question but misses the expected keyword
   `FrozenInstanceError`. The LLM judge ("Grading answers with an LLM judge") is built to
@@ -521,8 +556,9 @@ src/docqa/
   corpus.py         loading and heading-aware chunking
   retrieval/        BM25, LSA dense, hybrid (RRF), cross-encoder reranking, term statistics
   answer/           extractive, Anthropic and Ollama generators, prompt
-  eval/             dataset schema, metrics, runner, threshold calibration, LLM judge
-  cli.py            docqa serve | ask | eval | calibrate
+  eval/             dataset schema, metrics, runner, threshold calibration, cross-validation,
+                    LLM judge
+  cli.py            docqa serve | ask | eval | calibrate | crossval
 data/corpus/        sample documents (public domain PEPs)
 data/eval/          golden, hard, calibration and held-out sets, CI thresholds
 tests/              unit, API and evaluation tests with fake providers
