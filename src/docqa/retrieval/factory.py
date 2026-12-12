@@ -8,19 +8,34 @@ from docqa.retrieval.base import Retriever
 from docqa.retrieval.bm25 import BM25Retriever
 from docqa.retrieval.dense import DenseRetriever, LsaEmbedder
 from docqa.retrieval.hybrid import HybridRetriever
+from docqa.retrieval.persist import IndexStore
 from docqa.retrieval.rerank import CrossEncoderReranker, Reranker, RerankingRetriever
 
 
 def build_retriever(
-    kind: RetrieverKind, chunks: Sequence[Chunk], *, lsa_dim: int = 96
+    kind: RetrieverKind,
+    chunks: Sequence[Chunk],
+    *,
+    lsa_dim: int = 96,
+    store: IndexStore | None = None,
 ) -> Retriever:
+    """Build the first-stage retriever. With a `store`, reuse its saved index when current."""
+
+    def bm25() -> BM25Retriever:
+        return store.bm25(chunks) if store else BM25Retriever(chunks)
+
+    def dense() -> DenseRetriever:
+        return (
+            store.dense(chunks, lsa_dim=lsa_dim)
+            if store
+            else DenseRetriever(chunks, LsaEmbedder(dim=lsa_dim))
+        )
+
     if kind == "bm25":
-        return BM25Retriever(chunks)
+        return bm25()
     if kind == "dense":
-        return DenseRetriever(chunks, LsaEmbedder(dim=lsa_dim))
-    return HybridRetriever(
-        [BM25Retriever(chunks), DenseRetriever(chunks, LsaEmbedder(dim=lsa_dim))]
-    )
+        return dense()
+    return HybridRetriever([bm25(), dense()])
 
 
 def build_reranker(settings: Settings) -> Reranker | None:

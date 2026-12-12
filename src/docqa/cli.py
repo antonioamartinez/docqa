@@ -1,4 +1,4 @@
-"""Command line entry point: `docqa serve`, `docqa ask`, `docqa eval`."""
+"""Command line entry point: `docqa serve`, `docqa ask`, `docqa eval`, `docqa index`."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from pathlib import Path
 from docqa.config import RetrieverKind, Settings
 
 RETRIEVERS: tuple[RetrieverKind, ...] = ("bm25", "dense", "hybrid")
+DEFAULT_INDEX_DIR = Path(".cache/index")
 
 
 def _cmd_serve(args: argparse.Namespace) -> int:
@@ -106,6 +107,33 @@ def _cmd_eval(args: argparse.Namespace) -> int:
         print(f"\nGATE FAILED for retriever={gated.retriever}:", *failures, sep="\n  ")
         return 1
     print(f"\ngate passed for retriever={gated.retriever}")
+    return 0
+
+
+def _cmd_index(args: argparse.Namespace) -> int:
+    from docqa.corpus import chunk_corpus, load_corpus
+    from docqa.retrieval.factory import build_retriever
+    from docqa.retrieval.persist import IndexStore
+
+    settings = Settings()
+    directory: Path = args.index_dir or settings.index_dir or DEFAULT_INDEX_DIR
+    chunks = chunk_corpus(
+        load_corpus(settings.corpus_dir),
+        max_words=settings.chunk_words,
+        overlap_words=settings.overlap_words,
+    )
+    if not chunks:
+        print(f"no indexable text found in {settings.corpus_dir}", file=sys.stderr)
+        return 1
+    store = IndexStore(directory)
+    build_retriever(
+        args.retriever or settings.retriever, chunks, lsa_dim=settings.lsa_dim, store=store
+    )
+    print(f"{len(chunks)} chunks from {settings.corpus_dir}")
+    for component, status in store.events:
+        verb = "built and saved to" if status == "built" else "up to date, loaded from"
+        print(f"{component}: {verb} {store.path(component)}")
+    print(f"\nset DOCQA_INDEX_DIR={directory} to reuse it in serve, ask and eval")
     return 0
 
 
@@ -219,6 +247,21 @@ def build_parser() -> argparse.ArgumentParser:
         "the default --retriever all (default: DOCQA_JUDGE, else none)",
     )
     ev.set_defaults(func=_cmd_eval)
+
+    idx = sub.add_parser(
+        "index", help="build the retrieval index once and save it, or check a saved one is current"
+    )
+    idx.add_argument(
+        "--index-dir",
+        type=Path,
+        help=f"where to save it (default: DOCQA_INDEX_DIR, else {DEFAULT_INDEX_DIR})",
+    )
+    idx.add_argument(
+        "--retriever",
+        choices=RETRIEVERS,
+        help="which retriever's index to build (default: DOCQA_RETRIEVER)",
+    )
+    idx.set_defaults(func=_cmd_index)
 
     cv = sub.add_parser(
         "crossval",

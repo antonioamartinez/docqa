@@ -4,13 +4,14 @@ docqa is one framework-free core, `QAService`, with three thin callers around it
 app, the command line, and the evaluation harness. Everything that varies (retrieval method,
 reranker, answer generator) is chosen from `Settings` at startup and plugged in behind a small
 `typing.Protocol`, so the service code never changes when a provider does. The index is built
-in memory from a folder of documents each time the service starts.
+in memory from a folder of documents when the service starts, or loaded from files that
+`docqa index` saved when `DOCQA_INDEX_DIR` is set and the corpus has not changed.
 
 ```mermaid
 flowchart LR
     subgraph callers["Callers"]
         api["api.create_app<br/>FastAPI routes"]
-        cli["cli.main<br/>serve, ask, eval, calibrate, crossval"]
+        cli["cli.main<br/>serve, ask, eval, calibrate, crossval, index"]
         runner["eval.runner.run_eval<br/>eval.calibrate, eval.crossval, eval.judge"]
     end
 
