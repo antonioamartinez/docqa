@@ -108,20 +108,20 @@ are uploaded as CI artifacts.
 
 Every job above uses the extractive generator, so none of them costs anything. The Claude
 generator has its own workflow, `.github/workflows/score-claude.yml`, which only runs when
-started by hand because each answered question is a paid API call. It needs an
+started by hand because each question that reaches Claude is a paid API call. It needs an
 `ANTHROPIC_API_KEY` repository secret and stops before installing anything if the secret is
 missing. Start it from the Actions tab or with:
 
 ```bash
 gh workflow run score-claude.yml -f cases=golden          # or heldout, hard
-gh workflow run score-claude.yml -f model=claude-opus-5-5 # pick the model; blank uses the default
+gh workflow run score-claude.yml -f model=<model id>      # blank uses the default in config.py
 ```
 
 It runs `docqa eval --retriever hybrid` with `DOCQA_GENERATOR=anthropic` on the chosen set,
 writes the summary table to the run's summary page, and uploads the per-question report as
 the `claude-report-<set>` artifact. It reports and never gates. The service refuses some
-questions before calling a generator (section 3), so on the golden set at most 37 questions
-reach Claude, and usually fewer.
+questions before calling a generator (section 3), so 30 of the 37 golden questions reach
+Claude; the 7 the corpus cannot answer are refused first.
 
 Results: not run yet. The table goes here after the first run.
 

@@ -1,6 +1,6 @@
 name: score-claude
 
-# Scores the Claude generator on an evaluation set. Every answered question is a paid
+# Scores the Claude generator on an evaluation set. Every question that reaches Claude is a paid
 # Anthropic API call, so this only runs when started by hand from the Actions tab
 # (or `gh workflow run score-claude.yml`). It never runs on push or pull request.
 on:
@@ -31,12 +31,13 @@ jobs:
     timeout-minutes: 30
     env:
       DOCQA_GENERATOR: anthropic
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       CASES: ${{ inputs.cases }}
       MODEL: ${{ inputs.model }}
     steps:
       - name: Check for the API key
         shell: bash
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           if [ -z "$ANTHROPIC_API_KEY" ]; then
             echo "::error::Add an ANTHROPIC_API_KEY repository secret before running this workflow."
@@ -55,6 +56,8 @@ jobs:
 
       - name: Score Claude with the hybrid retriever
         shell: bash
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           if [ -n "$MODEL" ]; then export DOCQA_ANTHROPIC_MODEL="$MODEL"; fi
           echo "## Claude on data/eval/${CASES}.jsonl" >> "$GITHUB_STEP_SUMMARY"
