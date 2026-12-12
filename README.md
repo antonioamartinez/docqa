@@ -124,8 +124,8 @@ questions before calling a generator (section 3), so 30 of the 37 golden questio
 Claude; the 7 the corpus cannot answer are refused first.
 
 Results from the first run, on December 12, 2026 (golden set, hybrid retriever, the default
-model in `config.py`, commit `208393c`), next to the extractive baseline from the same table
-in section 2:
+model in `config.py` at commit `208393c`), next to the extractive baseline (section 2's hybrid
+row, with latency from section 4):
 
 | generator | R@1 | R@k | MRR | keyword recall | citation precision | abstention accuracy | refused answerable | p50 latency |
 |---|---|---|---|---|---|---|---|---|
@@ -133,11 +133,11 @@ in section 2:
 | Claude | 0.967 | 0.967 | 0.967 | 0.856 | 0.980 | 0.973 | 1 of 30 | 1.6 s |
 
 Retrieval is identical in both rows because the generator never touches it. Claude raises
-keyword recall from 0.733 to 0.856 and keeps citation precision at 0.98. It declined 1 of the
+keyword recall from 0.733 to 0.856 and holds citation precision (0.976 to 0.980). It declined 1 of the
 30 answerable questions, which costs one case of abstention accuracy (0.973, still above the
 0.95 floor). The coverage check refused all 7 unanswerable questions before Claude saw them,
 so this run says nothing about whether Claude would refuse them on its own. With 30
-answerable questions, one answer moves keyword recall by about three points, and this is one
+answerable questions, one answer moves keyword recall by up to about three points, and this is one
 run. The generator also turns on the API's server-side fallback, so a question the requested
 model declines may be answered by a fallback model; the summary names only the model
 requested.
