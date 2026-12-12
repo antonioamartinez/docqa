@@ -11,6 +11,9 @@ class EvalCase(BaseModel):
     answerable: bool = True
     relevant_docs: list[str] = Field(default_factory=list)
     expected_keywords: list[str] = Field(default_factory=list)
+    # A correct answer written by a person, for an LLM judge to grade against. Optional: cases
+    # without one are scored by keywords only.
+    reference: str | None = None
 
     @model_validator(mode="after")
     def _consistent(self) -> EvalCase:
@@ -18,6 +21,10 @@ class EvalCase(BaseModel):
             raise ValueError(f"{self.id}: answerable cases need relevant_docs")
         if not self.answerable and self.relevant_docs:
             raise ValueError(f"{self.id}: unanswerable cases must not list relevant_docs")
+        if not self.answerable and self.reference is not None:
+            raise ValueError(f"{self.id}: unanswerable cases must not have a reference answer")
+        if self.reference is not None and not self.reference.strip():
+            raise ValueError(f"{self.id}: reference answer is empty")
         return self
 
 

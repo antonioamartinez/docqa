@@ -12,6 +12,7 @@ RetrieverKind = Literal["bm25", "dense", "hybrid"]
 GeneratorKind = Literal["extractive", "anthropic", "ollama"]
 RerankerKind = Literal["none", "cross-encoder"]
 TracingKind = Literal["off", "otlp", "console"]
+JudgeKind = Literal["none", "anthropic"]
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
 LogFormat = Literal["json", "text"]
 
@@ -45,6 +46,11 @@ class Settings(BaseSettings):
 
     anthropic_model: str = "claude-opus-5-5"
     anthropic_max_tokens: int = 1024
+
+    # Used by `docqa eval --judge anthropic` only; each judged case is a paid API call.
+    judge: JudgeKind = "none"
+    judge_model: str = "claude-sonnet-5-5"
+    judge_max_tokens: int = Field(default=4096, ge=256)
 
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.2"

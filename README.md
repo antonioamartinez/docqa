@@ -76,10 +76,10 @@ without it.
 
 ## Testing and evaluation
 
-The 163 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
+The 185 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
 SDK client and `httpx.MockTransport`, and the reranker against a fake encoder, so CI checks
 request shape, refusal handling and error mapping offline. On Python 3.12 and 3.13, CI runs
-`ruff format --check`, `ruff check`, `mypy --strict`, pytest with coverage (97% of the
+`ruff format --check`, `ruff check`, `mypy --strict`, pytest with coverage (98% of the
 package), and then the evaluation gate.
 
 The gate is `docqa eval --gate`. It runs `data/eval/golden.jsonl` (30 answerable questions and
@@ -144,6 +144,37 @@ run. The generator also turns on the API's server-side fallback, so a question t
 model declines may be answered by a fallback model; the summary names only the model
 requested.
 
+### Grading answers with an LLM judge
+
+Keyword recall counts an answer as wrong when it says the right thing in other words. A judge
+reads the question, a reference answer a person wrote, and the service's answer, and labels
+the answer `correct` (1.0), `partially_correct` (0.5) or `incorrect` (0.0) with a one-sentence
+reason. `Judge` in `src/docqa/eval/judge.py` is a one-method protocol, like `Generator`.
+`AnthropicJudge` asks Claude for that verdict through the official SDK with a JSON schema
+for the output, `claude-sonnet-5-5` by default (`DOCQA_JUDGE_MODEL` changes it), with the same
+server-side refusal fallback the generator uses. The tests use a fake judge and a fake SDK
+client.
+
+```bash
+uv sync --extra anthropic
+uv run docqa eval --retriever hybrid --judge anthropic    # hybrid only: a paid API call per referenced case
+```
+
+The judge runs in every pass, so the cost is one call per referenced case for each retriever
+and rerank pass. `--retriever` defaults to `all` (bm25, dense and hybrid), so a plain
+`docqa eval --judge anthropic` makes 3 calls per referenced case, and 6 with `--rerank both`.
+
+Only answerable cases with a `reference` field in their JSONL line are judged, and an
+answerable case the service refused scores 0 without a call. If no case in the set has a
+reference, `docqa eval` says so and never builds the client. When the client is built but
+finds no credentials (no `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or SDK profile),
+`docqa eval` prints that to stderr and exits with code 2 before evaluating any case. None of
+the bundled sets has reference answers yet, so the judge has never been run and there are no
+judge numbers here.
+The summary prints the mean score, how many cases were judged, and how many judge calls
+failed (a refusal, an unreadable verdict or an API error); per-case labels and reasons go in
+the `--json` report.
+
 ## Running it
 
 You need Python 3.12 or newer and [uv](https://docs.astral.sh/uv/).
@@ -184,6 +215,7 @@ Configuration comes from environment variables with a `DOCQA_` prefix (see
 | `DOCQA_ABSTAIN_THRESHOLD` | `0.5` | Minimum question coverage before the service will answer |
 | `DOCQA_INDEX_DIR` | unset | Save the BM25 index and LSA matrix here and reuse them on the next start |
 | `DOCQA_ANTHROPIC_MODEL` | `claude-opus-5-5` | Used when the generator is `anthropic` (reads `ANTHROPIC_API_KEY`) |
+| `DOCQA_JUDGE` / `DOCQA_JUDGE_MODEL` | `none` / `claude-sonnet-5-5` | LLM judge for `docqa eval` (`anthropic` makes paid calls; reads `ANTHROPIC_API_KEY`) |
 | `DOCQA_OLLAMA_URL` / `DOCQA_OLLAMA_MODEL` | `http://localhost:11434` / `llama3.2` | Used when the generator is `ollama` |
 
 ### Saving the index
@@ -528,8 +560,11 @@ Keyword-heavy technical questions are already ranked correctly without reranking
   points.
 * **Keyword recall undercounts correct answers.** "Assigning to fields will generate an
   exception" is right for the frozen dataclass question but misses the expected keyword
-  `FrozenInstanceError`. An LLM judge with a small human-labelled calibration set would
-  measure correctness better, at a cost per run.
+  `FrozenInstanceError`. The LLM judge ("Grading answers with an LLM judge") is built to
+  measure that, but it needs reference answers the sets do not have yet, and its labels should
+  be checked against a small set graded by hand before its scores are trusted. Each run costs
+  one API call per referenced case for each retriever and rerank pass, 3 with the default
+  `--retriever all`.
 * **Neither answer check separates cleanly.** The coverage check refuses reworded
   questions, and the reranker score answers some near-miss questions (section 4). The
   calibration set has 32 questions, so the -0.7 threshold is a rough fit; a few hundred
@@ -554,7 +589,8 @@ src/docqa/
   retrieval/        BM25, LSA dense, hybrid (RRF), cross-encoder reranking, term statistics,
                     saving and loading the index (persist.py)
   answer/           extractive, Anthropic and Ollama generators, prompt
-  eval/             dataset schema, metrics, runner, threshold calibration, cross-validation
+  eval/             dataset schema, metrics, runner, threshold calibration, cross-validation,
+                    LLM judge
   cli.py            docqa serve | ask | eval | calibrate | crossval | index
 data/corpus/        sample documents (public domain PEPs)
 data/eval/          golden, hard, calibration and held-out sets, CI thresholds
