@@ -117,8 +117,10 @@ class DenseRetriever:
             texts = [c.index_text for c in self._chunks]
             embedder.fit(texts)
             matrix = embedder.embed(texts)
-        elif matrix.shape[0] != len(self._chunks):
+        elif matrix.ndim != 2 or matrix.shape[0] != len(self._chunks):
             raise ValueError("stored embedding matrix does not match the chunks")
+        elif matrix.shape[1] != embedder.embed([""]).shape[1]:
+            raise ValueError("stored embedding matrix does not match the embedder's components")
         self._matrix = matrix
 
     @property

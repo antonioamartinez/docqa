@@ -97,7 +97,7 @@ class IndexStore:
         if stored is not None:
             try:
                 retriever = BM25Retriever.from_arrays(chunks, stored, k1=k1, b=b)
-            except (KeyError, ValueError, IndexError):
+            except (KeyError, ValueError, IndexError, TypeError):
                 pass
             else:
                 self.events.append(("bm25", "loaded"))
@@ -115,7 +115,7 @@ class IndexStore:
                 embedder = LsaEmbedder.from_arrays(stored, dim=lsa_dim)
                 matrix = np.asarray(stored["matrix"], dtype=np.float64)
                 retriever = DenseRetriever(chunks, embedder, matrix=matrix)
-            except (KeyError, ValueError):
+            except (KeyError, ValueError, TypeError):
                 pass
             else:
                 self.events.append(("dense-lsa", "loaded"))

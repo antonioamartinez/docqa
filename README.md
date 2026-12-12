@@ -76,7 +76,7 @@ without it.
 
 ## Testing and evaluation
 
-The 140 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
+The 144 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
 SDK client and `httpx.MockTransport`, and the reranker against a fake encoder, so CI checks
 request shape, refusal handling and error mapping offline. On Python 3.12 and 3.13, CI runs
 `ruff format --check`, `ruff check`, `mypy --strict`, pytest with coverage (97% of the
@@ -191,7 +191,9 @@ or `DOCQA_INDEX_DIR`). With `DOCQA_INDEX_DIR` set, `serve`, `ask` and `eval` loa
 files instead of rebuilding:
 
 ```bash
-uv run docqa index                                   # bm25: built and saved to .cache/index/bm25.npz
+uv run docqa index
+# bm25: built and saved to .cache/index/bm25.npz
+# dense-lsa: built and saved to .cache/index/dense-lsa.npz
 DOCQA_INDEX_DIR=.cache/index uv run docqa serve
 ```
 

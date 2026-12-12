@@ -87,8 +87,20 @@ class BM25Retriever:
         if not chunks or len(lengths) != len(chunks):
             raise ValueError("stored BM25 index does not match the chunks")
         terms = [str(t) for t in arrays["terms"]]
-        offsets = arrays["offsets"]
-        rows = arrays["postings"]
+        offsets = np.asarray(arrays["offsets"])
+        rows = np.asarray(arrays["postings"])
+        if rows.ndim != 2 or rows.shape[1] != 2:
+            raise ValueError("stored BM25 postings must have two columns")
+        if (
+            offsets.ndim != 1
+            or len(offsets) != len(terms) + 1
+            or offsets[0] != 0
+            or np.any(np.diff(offsets) < 0)
+            or offsets[-1] != len(rows)
+        ):
+            raise ValueError("stored BM25 offsets do not match the postings")
+        if len(rows) and (rows[:, 0].min() < 0 or rows[:, 0].max() >= len(chunks)):
+            raise ValueError("stored BM25 postings point past the chunks")
         postings = {
             term: [(int(i), int(tf)) for i, tf in rows[offsets[n] : offsets[n + 1]]]
             for n, term in enumerate(terms)

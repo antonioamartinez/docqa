@@ -94,7 +94,7 @@ def test_fingerprint_covers_chunk_fields_and_params(chunks):
     assert fingerprint(chunks, "dense-lsa", {"k1": 1.5, "b": 0.75}) != base
 
 
-@pytest.mark.parametrize("damage", ["truncate", "garbage", "wrong_shape"])
+@pytest.mark.parametrize("damage", ["truncate", "garbage", "wrong_shape", "wrong_columns"])
 def test_unreadable_or_inconsistent_file_is_rebuilt(chunks, tmp_path, damage):
     store = IndexStore(tmp_path)
     store.dense(chunks, lsa_dim=8)
@@ -106,12 +106,35 @@ def test_unreadable_or_inconsistent_file_is_rebuilt(chunks, tmp_path, damage):
     else:
         with np.load(path) as data:
             arrays = {name: data[name] for name in data.files}
-        arrays["matrix"] = arrays["matrix"][:-1]
+        if damage == "wrong_shape":
+            arrays["matrix"] = arrays["matrix"][:-1]
+        else:
+            arrays["matrix"] = arrays["matrix"][:, :-1]
         np.savez(path, **arrays)
     again = IndexStore(tmp_path)
     retriever = again.dense(chunks, lsa_dim=8)
     assert again.events == [("dense-lsa", "built")]
     _same_hits(DenseRetriever(chunks, LsaEmbedder(dim=8)), retriever)
+
+
+@pytest.mark.parametrize("damage", ["flat_postings", "unordered_offsets", "chunk_out_of_range"])
+def test_inconsistent_bm25_file_is_rebuilt(chunks, tmp_path, damage):
+    store = IndexStore(tmp_path)
+    store.bm25(chunks)
+    path = store.path("bm25")
+    with np.load(path) as data:
+        arrays = {name: data[name] for name in data.files}
+    if damage == "flat_postings":
+        arrays["postings"] = arrays["postings"].ravel()
+    elif damage == "unordered_offsets":
+        arrays["offsets"][1], arrays["offsets"][2] = arrays["offsets"][2], arrays["offsets"][1]
+    else:
+        arrays["postings"][0, 0] = len(chunks)
+    np.savez(path, **arrays)
+    again = IndexStore(tmp_path)
+    retriever = again.bm25(chunks)
+    assert again.events == [("bm25", "built")]
+    _same_hits(BM25Retriever(chunks), retriever)
 
 
 def test_saved_files_load_without_pickle(chunks, tmp_path):
