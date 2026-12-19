@@ -1,6 +1,6 @@
 """Check an LLM judge against graded answers.
 
-A judge's score means something only if it agrees with a person reading the same answers.
+A judge's score means something only if it agrees with a careful reading of the same answers.
 `data/eval/judge_check.jsonl` freezes 30 answers the extractive generator gave to the golden
 set's answerable questions, each graded against the case's reference answer with the
 judge's three labels. The answers are stored, not regenerated, so the grades stay valid
@@ -31,7 +31,7 @@ class GradedAnswer(BaseModel):
 
 class AgreementRow(BaseModel):
     id: str
-    human: Label
+    grade: Label
     judge: Label | None
     reason: str
 
@@ -43,15 +43,15 @@ class AgreementReport(BaseModel):
     errors: int
     exact: float | None
     correct_or_not: float | None
-    human_score: float | None
+    graded_score: float | None
     judge_score: float | None
-    # counts[human][judge], over cases the judge graded
+    # counts[grade][judge], over cases the judge graded
     confusion: dict[str, dict[str, int]]
     rows: list[AgreementRow]
 
     @property
     def disagreements(self) -> list[AgreementRow]:
-        return [r for r in self.rows if r.judge is not None and r.judge != r.human]
+        return [r for r in self.rows if r.judge is not None and r.judge != r.grade]
 
 
 _GRADED = TypeAdapter(list[GradedAnswer])
@@ -91,19 +91,19 @@ async def check_agreement(
         try:
             verdict = await judge.judge(case.question, g.answer, case.reference)
         except JudgeError as exc:
-            rows.append(AgreementRow(id=g.id, human=g.label, judge=None, reason=str(exc)))
+            rows.append(AgreementRow(id=g.id, grade=g.label, judge=None, reason=str(exc)))
             continue
         rows.append(
-            AgreementRow(id=g.id, human=g.label, judge=verdict.label, reason=verdict.reason)
+            AgreementRow(id=g.id, grade=g.label, judge=verdict.label, reason=verdict.reason)
         )
 
     judged = [r for r in rows if r.judge is not None]
     confusion = {h: {j: 0 for j in SCORES} for h in SCORES}
     for r in judged:
         assert r.judge is not None
-        confusion[r.human][r.judge] += 1
-    exact = [float(r.judge == r.human) for r in judged]
-    coarse = [float((r.judge == "correct") == (r.human == "correct")) for r in judged]
+        confusion[r.grade][r.judge] += 1
+    exact = [float(r.judge == r.grade) for r in judged]
+    coarse = [float((r.judge == "correct") == (r.grade == "correct")) for r in judged]
     return AgreementReport(
         judge=judge.name,
         graded=len(rows),
@@ -111,7 +111,7 @@ async def check_agreement(
         errors=len(rows) - len(judged),
         exact=_mean(exact),
         correct_or_not=_mean(coarse),
-        human_score=_mean([SCORES[r.human] for r in judged]),
+        graded_score=_mean([SCORES[r.grade] for r in judged]),
         judge_score=_mean([SCORES[r.judge] for r in judged if r.judge is not None]),
         confusion=confusion,
         rows=rows,
@@ -130,18 +130,18 @@ def render_agreement(report: AgreementReport) -> str:
         "|---|---|",
         f"| same label as the grade | {pct(report.exact)} |",
         f"| same call on correct or not | {pct(report.correct_or_not)} |",
-        f"| mean graded score | {pct(report.human_score)} |",
+        f"| mean graded score | {pct(report.graded_score)} |",
         f"| mean judge score | {pct(report.judge_score)} |",
         "",
         "| grade \\ judge | " + " | ".join(SCORES) + " |",
         "|---" * (len(SCORES) + 1) + "|",
     ]
-    for human, counts in report.confusion.items():
-        lines.append(f"| {human} | " + " | ".join(str(counts[j]) for j in SCORES) + " |")
+    for grade, counts in report.confusion.items():
+        lines.append(f"| {grade} | " + " | ".join(str(counts[j]) for j in SCORES) + " |")
     if report.disagreements:
         lines += ["", "disagreements:"]
         lines += [
-            f"  {r.id}: graded {r.human}, judge {r.judge} ({r.reason})"
+            f"  {r.id}: graded {r.grade}, judge {r.judge} ({r.reason})"
             for r in report.disagreements
         ]
     failed = [r for r in report.rows if r.judge is None]

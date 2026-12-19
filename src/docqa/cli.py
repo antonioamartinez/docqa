@@ -121,7 +121,11 @@ def _cmd_judge_check(args: argparse.Namespace) -> int:
         print("docqa judge-check: choose a judge with --judge or DOCQA_JUDGE", file=sys.stderr)
         return 2
     cases = load_cases(args.cases)
-    graded = load_graded(args.graded, cases)
+    try:
+        graded = load_graded(args.graded, cases)
+    except ValueError as exc:
+        print(f"docqa judge-check: {args.graded}: {exc}", file=sys.stderr)
+        return 2
     try:
         judge = build_judge(
             judge_kind,

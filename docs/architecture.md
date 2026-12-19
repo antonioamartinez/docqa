@@ -11,7 +11,7 @@ in memory from a folder of documents when the service starts, or loaded from fil
 flowchart LR
     subgraph callers["Callers"]
         api["api.create_app<br/>FastAPI routes"]
-        cli["cli.main<br/>serve, ask, eval, calibrate, crossval, index"]
+        cli["cli.main<br/>serve, ask, eval, judge-check, calibrate, crossval, index"]
         runner["eval.runner.run_eval<br/>eval.calibrate, eval.crossval, eval.judge, eval.agreement"]
     end
 

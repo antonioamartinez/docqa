@@ -1,9 +1,8 @@
 """Grade answers against a reference answer with a judge, typically an LLM.
 
-Keyword recall misses correct answers worded differently from the expected keyword ("assigning
-to fields will generate an exception" against `FrozenInstanceError`). A judge reads the
-question, a reference answer a person wrote, and the service's answer, and says whether the
-answer states the same facts.
+Keyword recall misses correct answers worded differently from the expected keyword, and
+credits wrong answers that happen to contain it. A judge reads the question, a reference
+answer, and the service's answer, and says whether the answer states the same facts.
 
 `Judge` is a one-method protocol, like the generators. `AnthropicJudge` asks Claude through the
 official SDK (the `anthropic` extra) and returns a structured verdict. Each call is a paid API
@@ -48,8 +47,8 @@ class Judge(Protocol):
 
 
 JUDGE_SYSTEM_PROMPT = """You grade answers from a question answering system that answers \
-from technical documentation. You get the question, a reference answer written by a person, \
-and the system's answer.
+from technical documentation. You get the question, a reference answer, and the system's \
+answer.
 
 Grade only whether the system's answer gives the facts the reference gives:
 - correct: it states the reference's key facts, in any wording, and contradicts none of them.

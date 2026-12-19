@@ -11,7 +11,7 @@ class EvalCase(BaseModel):
     answerable: bool = True
     relevant_docs: list[str] = Field(default_factory=list)
     expected_keywords: list[str] = Field(default_factory=list)
-    # A correct answer written by a person, for an LLM judge to grade against. Optional: cases
+    # A correct answer, for an LLM judge to grade against. Optional: cases
     # without one are scored by keywords only.
     reference: str | None = None
 

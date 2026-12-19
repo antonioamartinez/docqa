@@ -108,7 +108,7 @@ async def test_agreement_counts_exact_and_correct_or_not_matches():
     assert (report.graded, report.judged, report.errors) == (4, 3, 1)
     assert report.exact == round(1 / 3, 4)
     assert report.correct_or_not == round(2 / 3, 4)
-    assert report.human_score == 0.5
+    assert report.graded_score == 0.5
     assert report.judge_score == round(2 / 3, 4)
     assert report.confusion["partially_correct"]["incorrect"] == 1
     assert report.confusion["incorrect"]["correct"] == 1
@@ -133,6 +133,13 @@ async def test_agreement_with_every_call_failing_has_no_scores():
 def test_cli_judge_check_needs_a_judge(capsys):
     assert main(["judge-check"]) == 2
     assert "choose a judge" in capsys.readouterr().err
+
+
+def test_cli_judge_check_rejects_a_bad_graded_file(capsys, tmp_path):
+    path = tmp_path / "graded.jsonl"
+    path.write_text(json.dumps({"id": "missing", "answer": "x", "label": "correct"}) + "\n")
+    assert main(["judge-check", "--judge", "anthropic", "--graded", str(path)]) == 2
+    assert "no such case" in capsys.readouterr().err
 
 
 def test_cli_judge_check_without_credentials_stops_before_any_call(
