@@ -12,7 +12,7 @@ flowchart LR
     subgraph callers["Callers"]
         api["api.create_app<br/>FastAPI routes"]
         cli["cli.main<br/>serve, ask, eval, calibrate, crossval, index"]
-        runner["eval.runner.run_eval<br/>eval.calibrate, eval.crossval, eval.judge"]
+        runner["eval.runner.run_eval<br/>eval.calibrate, eval.crossval, eval.judge, eval.agreement"]
     end
 
     settings["config.Settings<br/>DOCQA_* env vars"]

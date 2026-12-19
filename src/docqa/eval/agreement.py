@@ -1,0 +1,151 @@
+"""Check an LLM judge against graded answers.
+
+A judge's score means something only if it agrees with a person reading the same answers.
+`data/eval/judge_check.jsonl` freezes 30 answers the extractive generator gave to the golden
+set's answerable questions, each graded against the case's reference answer with the
+judge's three labels. The answers are stored, not regenerated, so the grades stay valid
+when the service changes.
+
+`check_agreement` asks a judge to grade those same answers and reports how often it gives the
+graded label, how often it agrees on the coarser correct-or-not split, and every disagreement.
+Each graded answer is one judge call, so with a paid judge this is a paid run.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from pathlib import Path
+
+from pydantic import BaseModel, TypeAdapter
+
+from docqa.eval.dataset import EvalCase
+from docqa.eval.judge import SCORES, Judge, JudgeError, Label
+
+
+class GradedAnswer(BaseModel):
+    id: str
+    answer: str
+    label: Label
+    note: str = ""
+
+
+class AgreementRow(BaseModel):
+    id: str
+    human: Label
+    judge: Label | None
+    reason: str
+
+
+class AgreementReport(BaseModel):
+    judge: str
+    graded: int
+    judged: int
+    errors: int
+    exact: float | None
+    correct_or_not: float | None
+    human_score: float | None
+    judge_score: float | None
+    # counts[human][judge], over cases the judge graded
+    confusion: dict[str, dict[str, int]]
+    rows: list[AgreementRow]
+
+    @property
+    def disagreements(self) -> list[AgreementRow]:
+        return [r for r in self.rows if r.judge is not None and r.judge != r.human]
+
+
+_GRADED = TypeAdapter(list[GradedAnswer])
+
+
+def load_graded(path: Path, cases: Sequence[EvalCase]) -> list[GradedAnswer]:
+    """Load graded answers and check each one points at a case with a reference answer."""
+    lines = [ln for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    graded = _GRADED.validate_json("[" + ",".join(lines) + "]")
+    by_id = {c.id: c for c in cases}
+    seen: set[str] = set()
+    for g in graded:
+        if g.id in seen:
+            raise ValueError(f"{g.id}: graded twice")
+        seen.add(g.id)
+        case = by_id.get(g.id)
+        if case is None:
+            raise ValueError(f"{g.id}: no such case in the evaluation set")
+        if case.reference is None:
+            raise ValueError(f"{g.id}: the case has no reference answer to grade against")
+    return graded
+
+
+def _mean(values: Sequence[float]) -> float | None:
+    return round(sum(values) / len(values), 4) if values else None
+
+
+async def check_agreement(
+    judge: Judge, graded: Sequence[GradedAnswer], cases: Sequence[EvalCase]
+) -> AgreementReport:
+    by_id = {c.id: c for c in cases}
+    rows: list[AgreementRow] = []
+    # Sequential, as in the runner: no burst of parallel requests to a paid API.
+    for g in graded:
+        case = by_id[g.id]
+        assert case.reference is not None  # checked by load_graded
+        try:
+            verdict = await judge.judge(case.question, g.answer, case.reference)
+        except JudgeError as exc:
+            rows.append(AgreementRow(id=g.id, human=g.label, judge=None, reason=str(exc)))
+            continue
+        rows.append(
+            AgreementRow(id=g.id, human=g.label, judge=verdict.label, reason=verdict.reason)
+        )
+
+    judged = [r for r in rows if r.judge is not None]
+    confusion = {h: {j: 0 for j in SCORES} for h in SCORES}
+    for r in judged:
+        assert r.judge is not None
+        confusion[r.human][r.judge] += 1
+    exact = [float(r.judge == r.human) for r in judged]
+    coarse = [float((r.judge == "correct") == (r.human == "correct")) for r in judged]
+    return AgreementReport(
+        judge=judge.name,
+        graded=len(rows),
+        judged=len(judged),
+        errors=len(rows) - len(judged),
+        exact=_mean(exact),
+        correct_or_not=_mean(coarse),
+        human_score=_mean([SCORES[r.human] for r in judged]),
+        judge_score=_mean([SCORES[r.judge] for r in judged if r.judge is not None]),
+        confusion=confusion,
+        rows=rows,
+    )
+
+
+def render_agreement(report: AgreementReport) -> str:
+    def pct(x: float | None) -> str:
+        return "n/a" if x is None else f"{x:.3f}"
+
+    lines = [
+        f"judge {report.judge}: {report.judged} of {report.graded} graded answers judged, "
+        f"{report.errors} failed",
+        "",
+        "| measure | value |",
+        "|---|---|",
+        f"| same label as the grade | {pct(report.exact)} |",
+        f"| same call on correct or not | {pct(report.correct_or_not)} |",
+        f"| mean graded score | {pct(report.human_score)} |",
+        f"| mean judge score | {pct(report.judge_score)} |",
+        "",
+        "| grade \\ judge | " + " | ".join(SCORES) + " |",
+        "|---" * (len(SCORES) + 1) + "|",
+    ]
+    for human, counts in report.confusion.items():
+        lines.append(f"| {human} | " + " | ".join(str(counts[j]) for j in SCORES) + " |")
+    if report.disagreements:
+        lines += ["", "disagreements:"]
+        lines += [
+            f"  {r.id}: graded {r.human}, judge {r.judge} ({r.reason})"
+            for r in report.disagreements
+        ]
+    failed = [r for r in report.rows if r.judge is None]
+    if failed:
+        lines += ["", "judge failures:"]
+        lines += [f"  {r.id}: {r.reason}" for r in failed]
+    return "\n".join(lines)
