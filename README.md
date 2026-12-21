@@ -233,13 +233,13 @@ The one disagreement is `dc-frozen`, the answer that says assigning to a frozen 
 field raises an exception without naming `FrozenInstanceError`. The judge gave it half
 credit, but its own reason says the answer "never names FrozenInstanceError, which is the
 key fact the question asks for", and its prompt defines missing the key fact as incorrect.
-So on this case the judge's label and its reason disagree. It is also the one grade that
-changed during review, from partially correct to incorrect.
+So on this case the judge's label and its reason disagree.
 
 Read this as a check that the judge is not far off, not as proof that it is close. Thirty
-answers is a small sample, and most of them are easy calls: 18 quote the fact outright and
-several of the incorrect ones are about something else entirely. The grades and the judge
-also both come from AI models, so a shared blind spot would not show up as disagreement.
+answers is a small sample, and most of them are easy calls: nearly all of the 18 correct
+ones quote the fact outright, and several of the incorrect ones are about something else
+entirely. The grades and the judge also both come from AI models, so a shared blind spot
+would not show up as disagreement.
 The judge has not yet graded answers that paraphrase, such as Claude's, which is where it
 would replace keyword recall.
 
