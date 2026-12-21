@@ -231,9 +231,10 @@ same correct-or-not call on all 30. Its mean score was 0.650 against the grades'
 
 The one disagreement is `dc-frozen`, the answer that says assigning to a frozen dataclass
 field raises an exception without naming `FrozenInstanceError`. The judge gave it half
-credit; the grade is incorrect because that name is the one fact the question asks for. It
-is a borderline case, and the grade was itself changed from partially correct to incorrect
-during review, so the judge's call is as defensible as the grade.
+credit, but its own reason says the answer "never names FrozenInstanceError, which is the
+key fact the question asks for", and its prompt defines missing the key fact as incorrect.
+So on this case the judge's label and its reason disagree. It is also the one grade that
+changed during review, from partially correct to incorrect.
 
 Read this as a check that the judge is not far off, not as proof that it is close. Thirty
 answers is a small sample, and most of them are easy calls: 18 quote the fact outright and
