@@ -76,7 +76,7 @@ without it.
 
 ## Testing and evaluation
 
-The 185 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
+The 197 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
 SDK client and `httpx.MockTransport`, and the reranker against a fake encoder, so CI checks
 request shape, refusal handling and error mapping offline. On Python 3.12 and 3.13, CI runs
 `ruff format --check`, `ruff check`, `mypy --strict`, pytest with coverage (98% of the
@@ -147,7 +147,7 @@ requested.
 ### Grading answers with an LLM judge
 
 Keyword recall counts an answer as wrong when it says the right thing in other words. A judge
-reads the question, a reference answer a person wrote, and the service's answer, and labels
+reads the question, a reference answer, and the service's answer, and labels
 the answer `correct` (1.0), `partially_correct` (0.5) or `incorrect` (0.0) with a one-sentence
 reason. `Judge` in `src/docqa/eval/judge.py` is a one-method protocol, like `Generator`.
 `AnthropicJudge` asks Claude for that verdict through the official SDK with a JSON schema
@@ -168,12 +168,59 @@ Only answerable cases with a `reference` field in their JSONL line are judged, a
 answerable case the service refused scores 0 without a call. If no case in the set has a
 reference, `docqa eval` says so and never builds the client. When the client is built but
 finds no credentials (no `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or SDK profile),
-`docqa eval` prints that to stderr and exits with code 2 before evaluating any case. None of
-the bundled sets has reference answers yet, so the judge has never been run and there are no
-judge numbers here.
+`docqa eval` prints that to stderr and exits with code 2 before evaluating any case.
 The summary prints the mean score, how many cases were judged, and how many judge calls
 failed (a refusal, an unreadable verdict or an API error); per-case labels and reasons go in
 the `--json` report.
+
+Every answerable question in `data/eval/golden.jsonl` now has a `reference`: a sentence or
+two with the fact the question asks for, each checked against the PEP text. A reference
+holds only what the question asks ("Limit all lines to a maximum of 79 characters", not the
+72 for comments and the 99 some teams allow), because anything extra becomes a fact the
+answer can be marked down for missing. The held-out, hard and calibration sets have no
+references yet.
+
+#### Checking the judge against graded answers
+
+A judge's score is only worth reporting if it agrees with a careful reader of the same
+answers. `data/eval/judge_check.jsonl` holds the 30 answers the extractive generator gave to
+the golden set's answerable questions (hybrid retriever, `k = 4`), each graded against its
+reference with the judge's three labels and a one-line note. An answer that gives the fact
+asked for is correct, one that gives part of it is partially correct, and one that misses
+it is incorrect. The answers are stored, not regenerated, so the grades stay valid when the
+service changes.
+
+The references and grades were drafted with an AI assistant and checked against the PEP
+text, but no person has read all 30 grades yet. Until someone does, the check below compares
+the judge with another model's reading, not with a person's.
+
+The grades: 18 correct, 2 partially correct, 10 incorrect, a mean of 0.633. Keyword recall
+on the same 30 answers is 0.733. The two disagree on 4 answers, and on every one keyword
+recall gives credit the grade does not:
+
+| case | keyword recall | grade | why |
+|---|---|---|---|
+| `pep8-tabs` | 1 | incorrect | says mixing is disallowed, never that spaces are preferred |
+| `pep8-bare-except` | 1 | incorrect | explains the risk, never gives the two acceptable cases |
+| `zen-errors` | 1 | partially correct | drops "unless explicitly silenced" |
+| `match-wildcard` | 1 | partially correct | leaves out that it binds no name |
+
+So on these answers keyword recall flatters the extractive generator. Claude's answers
+paraphrase more, which is where keyword matching should miss in the other direction.
+
+`docqa judge-check` asks the judge to grade the same 30 answers and reports how often it
+gives the same label, how often it agrees on the coarser correct-or-not split, the
+confusion matrix and every disagreement:
+
+```bash
+uv run docqa judge-check --judge anthropic --json judge-check.json   # 30 paid API calls
+```
+
+The `judge-check` workflow (`.github/workflows/judge-check.yml`) runs the same command by
+hand from the Actions tab with the `ANTHROPIC_API_KEY` secret, like `score-claude`. It has
+not been run yet, so there is no agreement number here, and until there is, judge scores
+from `docqa eval` should not be reported. Thirty answers, 18 of them graded correct, is a
+small check: it can catch a judge that is far off, not prove one is close.
 
 ## Running it
 
@@ -558,13 +605,14 @@ Keyword-heavy technical questions are already ranked correctly without reranking
   1.000 to 0.892 on new questions, below the floor. The hard and held-out sets are reported,
   not gated, but with 24 and 30 answerable questions one case moves R@1 by three to four
   points.
-* **Keyword recall undercounts correct answers.** "Assigning to fields will generate an
-  exception" is right for the frozen dataclass question but misses the expected keyword
-  `FrozenInstanceError`. The LLM judge ("Grading answers with an LLM judge") is built to
-  measure that, but it needs reference answers the sets do not have yet, and its labels should
-  be checked against a small set graded by hand before its scores are trusted. Each run costs
-  one API call per referenced case for each retriever and rerank pass, 3 with the default
-  `--retriever all`.
+* **Keyword recall gives credit it should not.** Graded against their references, the
+  extractive answers to the golden set score 0.633 against keyword recall's 0.733: two
+  answers contain the keyword and are wrong, and two are only partly right ("Checking the
+  judge against graded answers"). Those grades have not been read by a person yet. The LLM
+  judge is built to replace the keyword check, and the golden set now has the reference
+  answers it needs, but its agreement with the grades has not been measured yet. Each
+  `docqa eval` judge run costs one API call per referenced case for each retriever and
+  rerank pass, 3 with the default `--retriever all`.
 * **Neither answer check separates cleanly.** The coverage check refuses reworded
   questions, and the reranker score answers some near-miss questions (section 4). The
   calibration set has 32 questions, so the -0.7 threshold is a rough fit; a few hundred

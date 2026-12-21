@@ -110,6 +110,42 @@ def _cmd_eval(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_judge_check(args: argparse.Namespace) -> int:
+    from docqa.eval.agreement import check_agreement, load_graded, render_agreement
+    from docqa.eval.dataset import load_cases
+    from docqa.eval.judge import JudgeError, build_judge
+
+    base = Settings()
+    judge_kind = args.judge or base.judge
+    if judge_kind == "none":
+        print("docqa judge-check: choose a judge with --judge or DOCQA_JUDGE", file=sys.stderr)
+        return 2
+    cases = load_cases(args.cases)
+    try:
+        graded = load_graded(args.graded, cases)
+    except ValueError as exc:
+        print(f"docqa judge-check: {args.graded}: {exc}", file=sys.stderr)
+        return 2
+    try:
+        judge = build_judge(
+            judge_kind,
+            model=base.judge_model,
+            max_tokens=base.judge_max_tokens,
+            timeout_s=base.request_timeout_s,
+        )
+    except JudgeError as exc:
+        print(f"docqa judge-check: {exc}", file=sys.stderr)
+        return 2
+    assert judge is not None
+    report = asyncio.run(check_agreement(judge, graded, cases))
+    print(f"{len(graded)} graded answers from {args.graded} ({base.judge_model})\n")
+    print(render_agreement(report))
+    if args.json:
+        args.json.write_text(report.model_dump_json(indent=2), encoding="utf-8")
+        print(f"\nfull report written to {args.json}")
+    return 0
+
+
 def _cmd_index(args: argparse.Namespace) -> int:
     from docqa.corpus import chunk_corpus, load_corpus
     from docqa.retrieval.factory import build_retriever
@@ -247,6 +283,20 @@ def build_parser() -> argparse.ArgumentParser:
         "the default --retriever all (default: DOCQA_JUDGE, else none)",
     )
     ev.set_defaults(func=_cmd_eval)
+
+    jc = sub.add_parser(
+        "judge-check",
+        help="have the LLM judge grade the stored answers in judge_check.jsonl and report how "
+        "often it agrees with their grades; "
+        "a paid API call per answer",
+    )
+    jc.add_argument("--cases", type=Path, default=Path("data/eval/golden.jsonl"))
+    jc.add_argument("--graded", type=Path, default=Path("data/eval/judge_check.jsonl"))
+    jc.add_argument(
+        "--judge", choices=["none", "anthropic"], help="default: DOCQA_JUDGE, else none"
+    )
+    jc.add_argument("--json", type=Path, help="write every verdict and the agreement report here")
+    jc.set_defaults(func=_cmd_judge_check)
 
     idx = sub.add_parser(
         "index", help="build the retrieval index once and save it, or check a saved one is current"
