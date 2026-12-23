@@ -217,10 +217,31 @@ uv run docqa judge-check --judge anthropic --json judge-check.json   # 30 paid A
 ```
 
 The `judge-check` workflow (`.github/workflows/judge-check.yml`) runs the same command by
-hand from the Actions tab with the `ANTHROPIC_API_KEY` secret, like `score-claude`. It has
-not been run yet, so there is no agreement number here, and until there is, judge scores
-from `docqa eval` should not be reported. Thirty answers, 18 of them graded correct, is a
-small check: it can catch a judge that is far off, not prove one is close.
+hand from the Actions tab with the `ANTHROPIC_API_KEY` secret, like `score-claude`.
+
+First run, on December 21, 2026 (`claude-sonnet-5-5`, commit `c2ca16b`): the judge graded
+all 30 answers with no failed calls, gave the same label on 29 of 30 (0.967), and made the
+same correct-or-not call on all 30. Its mean score was 0.650 against the grades' 0.633.
+
+| grade \ judge | correct | partially correct | incorrect |
+|---|---|---|---|
+| correct | 18 | 0 | 0 |
+| partially correct | 0 | 2 | 0 |
+| incorrect | 0 | 1 | 9 |
+
+The one disagreement is `dc-frozen`, the answer that says assigning to a frozen dataclass
+field raises an exception without naming `FrozenInstanceError`. The judge gave it half
+credit, but its own reason says the answer "never names FrozenInstanceError, which is the
+key fact the question asks for", and its prompt defines missing the key fact as incorrect.
+So on this case the judge's label and its reason disagree.
+
+Read this as a check that the judge is not far off, not as proof that it is close. Thirty
+answers is a small sample, and most of them are easy calls: nearly all of the 18 correct
+ones quote the fact outright, and several of the incorrect ones are about something else
+entirely. The grades and the judge also both come from AI models, so a shared blind spot
+would not show up as disagreement.
+The judge has not yet graded answers that paraphrase, such as Claude's, which is where it
+would replace keyword recall.
 
 ## Running it
 
@@ -609,8 +630,9 @@ Keyword-heavy technical questions are already ranked correctly without reranking
   extractive answers to the golden set score 0.633 against keyword recall's 0.733: two
   answers contain the keyword and are wrong, and two are only partly right ("Checking the
   judge against graded answers"). Those grades have not been read by a person yet. The LLM
-  judge is built to replace the keyword check, and the golden set now has the reference
-  answers it needs, but its agreement with the grades has not been measured yet. Each
+  judge is built to replace the keyword check. It agreed with those grades on 29 of 30
+  answers in its first run, but it has only been checked on the extractive generator's
+  answers, and the grades are not yet a person's. Each
   `docqa eval` judge run costs one API call per referenced case for each retriever and
   rerank pass, 3 with the default `--retriever all`.
 * **Neither answer check separates cleanly.** The coverage check refuses reworded
