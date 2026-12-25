@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -30,9 +31,19 @@ class FakeGenerator:
         return Draft(text=self.text, abstained=self.abstained)
 
 
+@pytest.fixture(autouse=True)
+def _no_docqa_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep DOCQA_* variables from the shell (an API key, a rate limit) out of every test."""
+    for name in list(os.environ):
+        if name.startswith("DOCQA_"):
+            monkeypatch.delenv(name)
+
+
 @pytest.fixture
 def settings() -> Settings:
-    return Settings(corpus_dir=FIXTURE_CORPUS, chunk_words=40, overlap_words=10, lsa_dim=8)
+    return Settings(
+        _env_file=None, corpus_dir=FIXTURE_CORPUS, chunk_words=40, overlap_words=10, lsa_dim=8
+    )
 
 
 @pytest.fixture

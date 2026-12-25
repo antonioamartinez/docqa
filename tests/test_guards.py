@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 import httpx
 import pytest
 from fastapi import FastAPI, HTTPException
+from pydantic import ValidationError
 
 from docqa.api import create_app
 from docqa.config import Settings
@@ -80,6 +81,13 @@ async def test_the_right_key_is_accepted(locked):
 async def test_without_a_configured_key_routes_stay_open(service):
     async for client in _client(_app(service)):
         assert (await client.post("/ask", json=ASK)).status_code == 200
+
+
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_a_blank_api_key_is_refused_instead_of_turning_auth_off(blank, monkeypatch):
+    monkeypatch.setenv("DOCQA_API_KEY", blank)
+    with pytest.raises(ValidationError, match="api_key is blank"):
+        Settings(_env_file=None)
 
 
 async def test_rate_limit_returns_429_with_retry_after(service, fake_generator):

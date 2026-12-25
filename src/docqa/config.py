@@ -69,6 +69,14 @@ class Settings(BaseSettings):
     log_level: LogLevel = "INFO"
     log_format: LogFormat = "json"
 
+    @field_validator("api_key")
+    @classmethod
+    def _reject_blank_api_key(cls, value: SecretStr | None) -> SecretStr | None:
+        # An empty DOCQA_API_KEY would otherwise read as "no key" and leave every route open.
+        if value is not None and not value.get_secret_value().strip():
+            raise ValueError("api_key is blank; unset DOCQA_API_KEY to turn auth off")
+        return value
+
     @field_validator("log_level", mode="before")
     @classmethod
     def _upper_log_level(cls, value: object) -> object:

@@ -346,7 +346,8 @@ as an `unhandled error` line.
 With `DOCQA_API_KEY` set, requests without a matching `X-API-Key` header get 401 on every
 route except `/health`, which stays open for load balancers and the Docker health check, and
 the OpenAPI docs. `tests/test_guards.py` walks every route in the OpenAPI schema and checks
-this, so a new route that skips the key fails the build. With `DOCQA_RATE_LIMIT_PER_MINUTE`
+this, so a new route that skips the key fails the build. A blank `DOCQA_API_KEY` stops the
+service at startup instead of quietly turning the check off. With `DOCQA_RATE_LIMIT_PER_MINUTE`
 set, a client over the limit gets 429 with a `Retry-After` header before its question reaches
 a generator. The count is kept in memory per process, so each worker or replica counts on its
 own. Behind a reverse proxy, set uvicorn's `FORWARDED_ALLOW_IPS` to the proxy's address so
