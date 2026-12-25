@@ -76,7 +76,7 @@ without it.
 
 ## Testing and evaluation
 
-The 209 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
+The 211 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
 SDK client and `httpx.MockTransport`, and the reranker against a fake encoder, so CI checks
 request shape, refusal handling and error mapping offline. On Python 3.12 and 3.13, CI runs
 `ruff format --check`, `ruff check`, `mypy --strict`, pytest with coverage (98% of the
@@ -114,7 +114,7 @@ A second job runs the real cross-encoder. It refits the answer threshold on
 `data/eval/calibration.jsonl`, a set the reported numbers never use, gates the reranked
 pipeline on the same floors, and reports a harder set of reworded questions
 (`data/eval/hard.jsonl`) and the held-out set without gating them. A third job builds the
-Docker image and fails unless `/health` responds within about 30 seconds and `/ask` answers a
+Docker image and fails unless `/health` responds within about 90 seconds and `/ask` answers a
 sample question with a grounded, cited answer. Per-question reports
 are uploaded as CI artifacts.
 
