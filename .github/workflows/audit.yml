@@ -1,0 +1,33 @@
+name: audit
+
+# Fails when any locked dependency (all extras and the dev group) has a known vulnerability.
+# Dependabot opens update pull requests; this is the gate. It also runs weekly, because new
+# advisories appear without any change here.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "41 14 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  pip-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.13"
+
+      - name: Export the lockfile
+        run: uv export --frozen --all-extras --no-emit-project --format requirements-txt --quiet -o requirements-audit.txt
+
+      # CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) is in pillow 13.0.0 with no fixed release yet.
+      # Pillow comes only from fastembed in the optional `rerank` extra, which the Docker image
+      # leaves out, and docqa never calls ImageMath. Drop the ignore once a fix ships.
+      - name: Audit
+        run: uvx pip-audit@2.10.1 --disable-pip --require-hashes -r requirements-audit.txt --ignore-vuln CVE-2026-137940

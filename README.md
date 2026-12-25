@@ -76,11 +76,22 @@ without it.
 
 ## Testing and evaluation
 
-The 197 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
+The 209 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
 SDK client and `httpx.MockTransport`, and the reranker against a fake encoder, so CI checks
 request shape, refusal handling and error mapping offline. On Python 3.12 and 3.13, CI runs
 `ruff format --check`, `ruff check`, `mypy --strict`, pytest with coverage (98% of the
 package), and then the evaluation gate.
+
+`tests/test_injection.py` covers prompt injection with fake generators. A question that
+carries instructions but nothing the documents cover is refused before any model sees it, and
+a model that obeys an instruction planted in a document (cite a passage it was not given, add
+uncited claims) gets its answer marked `grounded: false`. Neither check can tell whether a
+cited sentence is true.
+
+The `audit` workflow (`.github/workflows/audit.yml`) runs `pip-audit` against every locked
+package, extras and dev tools included, on each push, each pull request and weekly, and fails
+on any known vulnerability. One advisory is ignored there with the reason written next to it.
+Dependabot opens the update pull requests.
 
 The gate is `docqa eval --gate`. It runs `data/eval/golden.jsonl` (30 answerable questions and
 7 the corpus cannot answer) through the real service with the default hybrid retriever, and
@@ -103,7 +114,8 @@ A second job runs the real cross-encoder. It refits the answer threshold on
 `data/eval/calibration.jsonl`, a set the reported numbers never use, gates the reranked
 pipeline on the same floors, and reports a harder set of reworded questions
 (`data/eval/hard.jsonl`) and the held-out set without gating them. A third job builds the
-Docker image and fails unless `/health` responds within about 30 seconds. Per-question reports
+Docker image and fails unless `/health` responds within about 30 seconds and `/ask` answers a
+sample question with a grounded, cited answer. Per-question reports
 are uploaded as CI artifacts.
 
 ### Scoring Claude
@@ -285,6 +297,8 @@ Configuration comes from environment variables with a `DOCQA_` prefix (see
 | `DOCQA_ANTHROPIC_MODEL` | `claude-opus-5-5` | Used when the generator is `anthropic` (reads `ANTHROPIC_API_KEY`) |
 | `DOCQA_JUDGE` / `DOCQA_JUDGE_MODEL` | `none` / `claude-sonnet-5-5` | LLM judge for `docqa eval` (`anthropic` makes paid calls; reads `ANTHROPIC_API_KEY`) |
 | `DOCQA_OLLAMA_URL` / `DOCQA_OLLAMA_MODEL` | `http://localhost:11434` / `llama3.2` | Used when the generator is `ollama` |
+| `DOCQA_API_KEY` | unset | When set, every route but `/health` and the docs needs an `X-API-Key` header with this value |
+| `DOCQA_RATE_LIMIT_PER_MINUTE` | unset | When set, each client address gets this many `/search` and `/ask` requests per rolling minute |
 
 ### Saving the index
 
@@ -325,7 +339,18 @@ because the hash is computed from the chunks.
 
 FastAPI publishes the OpenAPI schema at `/openapi.json` and interactive docs at `/docs`.
 Invalid input returns 422. If an LLM provider fails, the API returns 502 with the reason,
-not a 500 with a stack trace.
+not a 500 with a stack trace. Every error body is JSON with a `detail` field, including 404s
+and unexpected 500s, which return `{"detail": "internal server error"}` and log the traceback
+as an `unhandled error` line.
+
+With `DOCQA_API_KEY` set, requests without a matching `X-API-Key` header get 401 on every
+route except `/health`, which stays open for load balancers and the Docker health check, and
+the OpenAPI docs. `tests/test_guards.py` walks every route in the OpenAPI schema and checks
+this, so a new route that skips the key fails the build. With `DOCQA_RATE_LIMIT_PER_MINUTE`
+set, a client over the limit gets 429 with a `Retry-After` header before its question reaches
+a generator. The count is kept in memory per process, so each worker or replica counts on its
+own. Behind a reverse proxy, set uvicorn's `FORWARDED_ALLOW_IPS` to the proxy's address so
+the client address is the caller's, not the proxy's. Both are off by default.
 
 ## Tracing and logs
 
