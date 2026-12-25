@@ -83,6 +83,10 @@ class Answer(BaseModel):
             "retrieved passage."
         )
     )
+    truncated: bool = Field(
+        default=False,
+        description="True when the generator hit its output token limit and the answer is cut off.",
+    )
     citations: list[Citation]
     dropped_citations: list[int] = Field(
         default_factory=list,

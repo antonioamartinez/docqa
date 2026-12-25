@@ -39,12 +39,13 @@ class OllamaGenerator:
         try:
             response = await self._client.post(f"{self.base_url}/api/chat", json=payload)
             response.raise_for_status()
-            text = str(response.json()["message"]["content"]).strip()
+            data = response.json()
+            text = str(data["message"]["content"]).strip()
         except (httpx.HTTPError, KeyError, ValueError) as exc:
             raise GeneratorError(f"ollama request failed: {exc}") from exc
         if not text or is_no_answer(text):
             return Draft(text=NO_ANSWER, abstained=True)
-        return Draft(text=text)
+        return Draft(text=text, truncated=data.get("done_reason") == "length")
 
     async def aclose(self) -> None:
         await self._client.aclose()
