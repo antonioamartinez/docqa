@@ -121,9 +121,14 @@ jobs:
       - name: Smoke test the container
         run: |
           docker run -d --name docqa -p 8000:8000 docqa:ci
-          for _ in $(seq 1 30); do
-            if curl -fsS localhost:8000/health; then exit 0; fi
+          for _ in $(seq 1 90); do
+            if curl -fsS localhost:8000/health; then break; fi
             sleep 1
           done
-          docker logs docqa
-          exit 1
+          # One real question through the built image: it must answer, with a citation.
+          curl -fsS localhost:8000/ask -H 'content-type: application/json' \
+            -d '{"question": "Which quotes should be used around docstrings?"}' > ask.json \
+            || { docker logs docqa; exit 1; }
+          python3 -c "import json; a = json.load(open('ask.json')); print(a['answer']); \
+          assert not a['abstained'] and a['grounded'] and a['citations'], a" \
+            || { docker logs docqa; exit 1; }

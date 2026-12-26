@@ -163,13 +163,13 @@ def test_json_log_outside_a_span_includes_the_exception_and_no_trace_id(settings
 
 
 async def test_provider_failure_is_logged_inside_the_failed_trace(
-    service, fake_generator, spans, caplog
+    settings, service, fake_generator, spans, caplog
 ):
     async def boom(*_args, **_kwargs):
         raise GeneratorError("upstream down")
 
     fake_generator.generate = boom
-    app = create_app(service=service)
+    app = create_app(settings, service=service)
     async with (
         app.router.lifespan_context(app),
         httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as c,

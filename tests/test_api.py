@@ -5,12 +5,13 @@ import pytest
 
 from docqa.answer.base import GeneratorError
 from docqa.api import create_app
+from docqa.config import Settings
 from docqa.service import QAService
 
 
 @pytest.fixture
-async def client(service: QAService) -> AsyncIterator[httpx.AsyncClient]:
-    app = create_app(service=service)
+async def client(settings: Settings, service: QAService) -> AsyncIterator[httpx.AsyncClient]:
+    app = create_app(settings, service=service)
     async with (
         app.router.lifespan_context(app),
         httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as c,

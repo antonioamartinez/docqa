@@ -14,3 +14,4 @@ eval-report.json
 .cache/
 rerank-*.json
 claude-report.json
+requirements-audit.txt

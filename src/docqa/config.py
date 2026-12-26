@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 RetrieverKind = Literal["bm25", "dense", "hybrid"]
@@ -56,11 +56,26 @@ class Settings(BaseSettings):
     ollama_model: str = "llama3.2"
     request_timeout_s: float = 60.0
 
+    # Off by default. With a key set, every route but /health and the API docs needs an
+    # `X-API-Key` header that matches it.
+    api_key: SecretStr | None = None
+    # Off by default. With a limit set, each client address gets this many /search and /ask
+    # requests per rolling minute, then a 429.
+    rate_limit_per_minute: int | None = Field(default=None, ge=1)
+
     # Off by default: spans are no-ops and no collector is needed. "otlp" and "console" need
     # the optional 'otel' extra; "otlp" reads the standard OTEL_EXPORTER_OTLP_* variables.
     tracing: TracingKind = "off"
     log_level: LogLevel = "INFO"
     log_format: LogFormat = "json"
+
+    @field_validator("api_key")
+    @classmethod
+    def _reject_blank_api_key(cls, value: SecretStr | None) -> SecretStr | None:
+        # An empty DOCQA_API_KEY would otherwise read as "no key" and leave every route open.
+        if value is not None and not value.get_secret_value().strip():
+            raise ValueError("api_key is blank; unset DOCQA_API_KEY to turn auth off")
+        return value
 
     @field_validator("log_level", mode="before")
     @classmethod
