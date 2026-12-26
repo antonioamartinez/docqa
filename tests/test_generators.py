@@ -122,6 +122,22 @@ async def test_anthropic_maps_non_answers_to_abstention(response):
     assert draft.abstained
 
 
+async def test_anthropic_flags_an_answer_cut_off_at_max_tokens():
+    response = _response("Descale monthly [1]. Rinse it", "max_tokens")
+    gen = AnthropicGenerator(model="m", client=_fake_client(FakeAnthropicMessages(response)))
+    draft = await gen.generate("q", _passages())
+    assert draft.truncated
+    assert not draft.abstained
+    assert draft.text == "Descale monthly [1]. Rinse it"
+
+
+async def test_anthropic_complete_answer_is_not_truncated():
+    gen = AnthropicGenerator(
+        model="m", client=_fake_client(FakeAnthropicMessages(_response("Monthly. [1]")))
+    )
+    assert not (await gen.generate("q", _passages())).truncated
+
+
 async def test_anthropic_wraps_sdk_errors():
     import anthropic
 
@@ -155,6 +171,18 @@ async def test_ollama_posts_chat_request_and_reads_message():
     assert seen["url"] == "http://ollama.test/api/chat"
     assert seen["body"]["stream"] is False
     assert [m["role"] for m in seen["body"]["messages"]] == ["system", "user"]
+
+
+@pytest.mark.parametrize(("done_reason", "truncated"), [("length", True), ("stop", False)])
+async def test_ollama_flags_an_answer_cut_off_at_the_length_limit(done_reason, truncated):
+    body = {
+        "message": {"role": "assistant", "content": "Check tires weekly [2]. Road tires"},
+        "done": True,
+        "done_reason": done_reason,
+    }
+    draft = await _ollama(lambda _: httpx.Response(200, json=body)).generate("q", _passages())
+    assert draft.truncated is truncated
+    assert not draft.abstained
 
 
 async def test_ollama_http_errors_become_generator_errors():

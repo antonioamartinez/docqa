@@ -545,7 +545,9 @@ After generation, every `[n]` marker is mapped back to the passage it names. Mar
 point at a passage the generator was never given are removed from the citation list,
 reported in `dropped_citations`, and the answer is marked `grounded: false`. An answer
 with no citations is also not grounded, and neither is one where any sentence carries no
-marker: one cited sentence does not vouch for an uncited one beside it. Clients get a machine-readable signal for "the
+marker: one cited sentence does not vouch for an uncited one beside it. An answer the
+model cut off at its output token limit is returned with `truncated: true` and is not
+grounded either, however well its surviving sentences are cited. Clients get a machine-readable signal for "the
 model went off script" instead of having to trust the text.
 
 ### 4. Reranking fixes hard questions, and its score is a better reason to answer

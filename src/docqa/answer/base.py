@@ -25,6 +25,7 @@ class Passage:
 class Draft:
     text: str
     abstained: bool = False
+    truncated: bool = False  # the provider stopped at its output token limit
 
 
 class Generator(Protocol):

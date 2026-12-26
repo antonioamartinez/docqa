@@ -187,7 +187,12 @@ class QAService:
         answer = finish(
             answer=draft.text,
             abstained=False,
-            grounded=bool(citations) and not dropped and _every_sentence_cited(draft.text),
+            # A cut-off answer is incomplete, however well its surviving sentences are cited.
+            grounded=bool(citations)
+            and not dropped
+            and not draft.truncated
+            and _every_sentence_cited(draft.text),
+            truncated=draft.truncated,
             citations=citations,
             dropped_citations=dropped,
         )

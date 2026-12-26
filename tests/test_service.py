@@ -1,6 +1,8 @@
+from collections.abc import Sequence
+
 import pytest
 
-from docqa.answer.base import NO_ANSWER
+from docqa.answer.base import NO_ANSWER, Draft, Passage
 from docqa.service import QAService
 from tests.conftest import FakeGenerator
 
@@ -64,6 +66,30 @@ async def test_one_cited_sentence_does_not_ground_the_rest(settings, text):
 async def test_markers_before_or_after_the_full_stop_both_count(settings, text):
     svc = QAService.from_settings(settings, generator=FakeGenerator(text))
     answer = await svc.ask("How often should I descale the kettle?")
+    assert answer.grounded
+
+
+class TruncatedGenerator:
+    name = "truncated"
+
+    async def generate(self, question: str, passages: Sequence[Passage]) -> Draft:
+        return Draft(text="Descale monthly [1]. Use white vinegar [1].", truncated=True)
+
+
+async def test_truncated_answer_is_flagged_and_not_grounded(settings):
+    # Every sentence that survived the cut is cited, so only the truncated flag can tell
+    # the client that the answer is incomplete.
+    svc = QAService.from_settings(settings, generator=TruncatedGenerator())
+    answer = await svc.ask("How often should I descale the kettle?")
+    assert answer.truncated
+    assert not answer.grounded
+    assert not answer.abstained
+    assert answer.answer == "Descale monthly [1]. Use white vinegar [1]."
+
+
+async def test_complete_answer_is_not_truncated(service):
+    answer = await service.ask("How often should I descale the kettle?")
+    assert not answer.truncated
     assert answer.grounded
 
 

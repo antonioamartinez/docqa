@@ -58,4 +58,4 @@ class AnthropicGenerator:
         text = "".join(block.text for block in response.content if block.type == "text").strip()
         if not text or is_no_answer(text):
             return Draft(text=NO_ANSWER, abstained=True)
-        return Draft(text=text)
+        return Draft(text=text, truncated=response.stop_reason == "max_tokens")
