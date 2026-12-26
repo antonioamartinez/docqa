@@ -8,7 +8,9 @@ when the service changes.
 
 `check_agreement` asks a judge to grade those same answers and reports how often it gives the
 graded label, how often it agrees on the coarser correct-or-not split, and every disagreement.
-Each graded answer is one judge call, so with a paid judge this is a paid run.
+It scores keyword recall on the same answers too, counting an answer as correct when it has
+every expected keyword, so the two can be compared on the same split. Each graded answer is
+one judge call, so with a paid judge this is a paid run; keyword recall costs nothing.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from pydantic import BaseModel, TypeAdapter
 
 from docqa.eval.dataset import EvalCase
 from docqa.eval.judge import SCORES, Judge, JudgeError, Label
+from docqa.eval.metrics import keyword_recall
 
 
 class GradedAnswer(BaseModel):
@@ -34,6 +37,11 @@ class AgreementRow(BaseModel):
     grade: Label
     judge: Label | None
     reason: str
+    keyword_recall: float
+
+    @property
+    def keywords_say_correct(self) -> bool:
+        return self.keyword_recall == 1.0
 
 
 class AgreementReport(BaseModel):
@@ -45,6 +53,9 @@ class AgreementReport(BaseModel):
     correct_or_not: float | None
     graded_score: float | None
     judge_score: float | None
+    # Keyword recall on the same answers, over every graded answer (it never fails).
+    keyword_score: float | None
+    keyword_correct_or_not: float | None
     # counts[grade][judge], over cases the judge graded
     confusion: dict[str, dict[str, int]]
     rows: list[AgreementRow]
@@ -52,6 +63,10 @@ class AgreementReport(BaseModel):
     @property
     def disagreements(self) -> list[AgreementRow]:
         return [r for r in self.rows if r.judge is not None and r.judge != r.grade]
+
+    @property
+    def keyword_disagreements(self) -> list[AgreementRow]:
+        return [r for r in self.rows if r.keywords_say_correct != (r.grade == "correct")]
 
 
 _GRADED = TypeAdapter(list[GradedAnswer])
@@ -88,13 +103,24 @@ async def check_agreement(
     for g in graded:
         case = by_id[g.id]
         assert case.reference is not None  # checked by load_graded
+        recall = keyword_recall(g.answer, case.expected_keywords)
         try:
             verdict = await judge.judge(case.question, g.answer, case.reference)
         except JudgeError as exc:
-            rows.append(AgreementRow(id=g.id, grade=g.label, judge=None, reason=str(exc)))
+            rows.append(
+                AgreementRow(
+                    id=g.id, grade=g.label, judge=None, reason=str(exc), keyword_recall=recall
+                )
+            )
             continue
         rows.append(
-            AgreementRow(id=g.id, grade=g.label, judge=verdict.label, reason=verdict.reason)
+            AgreementRow(
+                id=g.id,
+                grade=g.label,
+                judge=verdict.label,
+                reason=verdict.reason,
+                keyword_recall=recall,
+            )
         )
 
     judged = [r for r in rows if r.judge is not None]
@@ -113,6 +139,10 @@ async def check_agreement(
         correct_or_not=_mean(coarse),
         graded_score=_mean([SCORES[r.grade] for r in judged]),
         judge_score=_mean([SCORES[r.judge] for r in judged if r.judge is not None]),
+        keyword_score=_mean([r.keyword_recall for r in rows]),
+        keyword_correct_or_not=_mean(
+            [float(r.keywords_say_correct == (r.grade == "correct")) for r in rows]
+        ),
         confusion=confusion,
         rows=rows,
     )
@@ -132,6 +162,8 @@ def render_agreement(report: AgreementReport) -> str:
         f"| same call on correct or not | {pct(report.correct_or_not)} |",
         f"| mean graded score | {pct(report.graded_score)} |",
         f"| mean judge score | {pct(report.judge_score)} |",
+        f"| keyword recall: same call on correct or not | {pct(report.keyword_correct_or_not)} |",
+        f"| mean keyword recall | {pct(report.keyword_score)} |",
         "",
         "| grade \\ judge | " + " | ".join(SCORES) + " |",
         "|---" * (len(SCORES) + 1) + "|",
@@ -143,6 +175,12 @@ def render_agreement(report: AgreementReport) -> str:
         lines += [
             f"  {r.id}: graded {r.grade}, judge {r.judge} ({r.reason})"
             for r in report.disagreements
+        ]
+    if report.keyword_disagreements:
+        lines += ["", "keyword recall differs from the grade (all keywords = correct):"]
+        lines += [
+            f"  {r.id}: graded {r.grade}, keyword recall {r.keyword_recall:.2f}"
+            for r in report.keyword_disagreements
         ]
     failed = [r for r in report.rows if r.judge is None]
     if failed:

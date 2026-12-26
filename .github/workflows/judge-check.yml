@@ -1,12 +1,19 @@
 name: judge-check
 
-# Grades the 30 graded answers in data/eval/judge_check.jsonl with the Claude judge and
-# reports how often it agrees with their grades. Each answer is a paid Anthropic API call,
+# Grades a file of graded answers with the Claude judge and reports how often it agrees with
+# their grades: data/eval/judge_check.jsonl (30 extractive answers) or
+# data/eval/judge_check_claude.jsonl (29 answers from the Claude generator). Each answer is a
+# paid Anthropic API call,
 # so this only runs when started by hand from the Actions tab
 # (or `gh workflow run judge-check.yml`). It never runs on push or pull request.
 on:
   workflow_dispatch:
     inputs:
+      graded:
+        description: Graded answers to check the judge against
+        type: choice
+        options: [judge_check, judge_check_claude]
+        default: judge_check
       model:
         description: Judge model id (blank uses DOCQA_JUDGE_MODEL's default in config.py)
         type: string
@@ -26,6 +33,7 @@ jobs:
     timeout-minutes: 30
     env:
       MODEL: ${{ inputs.model }}
+      GRADED: data/eval/${{ inputs.graded }}.jsonl
     steps:
       - name: Check for the API key
         shell: bash
@@ -53,8 +61,8 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           if [ -n "$MODEL" ]; then export DOCQA_JUDGE_MODEL="$MODEL"; fi
-          echo "## Judge agreement with the stored grades" >> "$GITHUB_STEP_SUMMARY"
-          uv run docqa judge-check --judge anthropic --json judge-check.json \
+          echo "## Judge agreement with the grades in ${GRADED}" >> "$GITHUB_STEP_SUMMARY"
+          uv run docqa judge-check --judge anthropic --graded "$GRADED" --json judge-check.json \
             | tee -a "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "Commit \`${GITHUB_SHA::7}\`" >> "$GITHUB_STEP_SUMMARY"

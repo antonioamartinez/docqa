@@ -20,6 +20,7 @@ from .test_judge import no_anthropic_auth  # noqa: F401  (pytest fixture)
 
 GOLDEN = REPO_ROOT / "data" / "eval" / "golden.jsonl"
 GRADED = REPO_ROOT / "data" / "eval" / "judge_check.jsonl"
+GRADED_CLAUDE = REPO_ROOT / "data" / "eval" / "judge_check_claude.jsonl"
 
 
 class ScriptedJudge:
@@ -73,6 +74,15 @@ def test_bundled_grades_cover_every_referenced_golden_case():
     assert all(g.answer.strip() and g.note for g in graded)
 
 
+def test_bundled_claude_grades_cover_every_answered_golden_case():
+    # Claude refused generics-builtin, so its file grades the other 29 referenced cases.
+    cases = load_cases(GOLDEN)
+    graded = load_graded(GRADED_CLAUDE, cases)
+    referenced = {c.id for c in cases if c.reference}
+    assert sorted(g.id for g in graded) == sorted(referenced - {"generics-builtin"})
+    assert all(g.answer.strip() and g.note for g in graded)
+
+
 @pytest.mark.parametrize(
     ("line", "match"),
     [
@@ -119,6 +129,42 @@ async def test_agreement_counts_exact_and_correct_or_not_matches():
     assert "| same label as the grade | 0.333 |" in text
     assert "c: graded incorrect, judge correct (scripted correct)" in text
     assert "d: scripted failure" in text
+
+
+async def test_agreement_scores_keyword_recall_on_the_same_answers():
+    cases = [
+        EvalCase(
+            id="a", question="qa", relevant_docs=["d"], reference="r", expected_keywords=["x"]
+        ),
+        EvalCase(
+            id="b", question="qb", relevant_docs=["d"], reference="r", expected_keywords=["x"]
+        ),
+        EvalCase(
+            id="c", question="qc", relevant_docs=["d"], reference="r", expected_keywords=["x", "y"]
+        ),
+        EvalCase(
+            id="d", question="qd", relevant_docs=["d"], reference="r", expected_keywords=["x"]
+        ),
+    ]
+    graded = [
+        GradedAnswer(id="a", answer="has X", label="correct"),  # agree
+        GradedAnswer(id="b", answer="has x", label="incorrect"),  # keywords over-credit
+        GradedAnswer(id="c", answer="just x", label="correct"),  # keywords under-credit
+        GradedAnswer(id="d", answer="none", label="partially_correct"),  # agree: not correct
+    ]
+    # The judge fails on d; keyword recall still counts it.
+    judge = ScriptedJudge({"qa": "correct", "qb": "incorrect", "qc": "correct", "qd": None})
+    report = await check_agreement(judge, graded, cases)
+
+    assert [r.keyword_recall for r in report.rows] == [1.0, 1.0, 0.5, 0.0]
+    assert report.keyword_score == 0.625
+    assert report.keyword_correct_or_not == 0.5
+    assert [r.id for r in report.keyword_disagreements] == ["b", "c"]
+    assert report.correct_or_not == 1.0
+
+    text = render_agreement(report)
+    assert "| keyword recall: same call on correct or not | 0.500 |" in text
+    assert "c: graded correct, keyword recall 0.50" in text
 
 
 async def test_agreement_with_every_call_failing_has_no_scores():
