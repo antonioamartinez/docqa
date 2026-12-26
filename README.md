@@ -133,10 +133,11 @@ gh workflow run score-claude.yml -f model=<model id>      # blank uses the defau
 
 It runs `docqa eval --retriever hybrid` with `DOCQA_GENERATOR=anthropic` on the chosen set,
 writes the summary table to the run's summary page, and uploads the per-question report as
-the `claude-report-<set>` artifact. It also prints each answerable question's answer to
-the run log as one JSON line, so the answers can be read without downloading the artifact. It reports and never gates. The service refuses some
-questions before calling a generator (section 3), so 30 of the 37 golden questions reach
-Claude; the 7 the corpus cannot answer are refused first.
+the `claude-report-<set>` artifact. It also prints each answerable question's answer to the
+run log as one JSON line, so the answers can be read without downloading the artifact. It
+reports and never gates. The service refuses some questions before calling a generator
+(section 3), so 30 of the 37 golden questions reach Claude; the 7 the corpus cannot answer
+are refused first.
 
 Results from the first run, on December 12, 2026 (golden set, hybrid retriever, the default
 model in `config.py` at commit `208393c`), next to the extractive baseline (section 2's hybrid
@@ -300,13 +301,14 @@ The reason is the answers more than the judge: Claude's answers on this set most
 PEPs' own wording ("limiting all lines to a maximum of 79 characters", "always succeeds and
 binds no name"), so the keywords are there, and only one answer moved far enough from the
 source to lose its keyword. (`pep8-none-compare` also scores 0 keyword recall, but because
-it leaves out `is not`, not because it rewords it.) Nearly every answer is also correct, so this set cannot show
-whether the judge catches a wrong paraphrase, only whether it under-credits right ones,
-which it did not except on the close call. The judge's higher mean comes from two answers
-where it gives half credit and keyword recall gives zero: `walrus-form` (graded correct)
-and `pep8-none-compare` (graded partially correct, which the judge matched exactly). That is
-a gap of one full point across 29 answers. A fair test of the judge on paraphrase would need answers written to avoid the
-source's wording, including some that get the fact wrong.
+it leaves out `is not`, not because it rewords it.) Nearly every answer is also correct, so
+this set cannot show whether the judge catches a wrong paraphrase, only whether it
+under-credits right ones, which it did not except on the close call. The judge's higher mean
+comes from two answers where it gives half credit and keyword recall gives zero:
+`walrus-form` (graded correct) and `pep8-none-compare` (graded partially correct, which the
+judge matched exactly). That is a gap of one full point across 29 answers. A fair test of
+the judge on paraphrase would need answers written to avoid the source's wording, including
+some that get the fact wrong.
 
 ## Running it
 
