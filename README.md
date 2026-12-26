@@ -76,7 +76,7 @@ without it.
 
 ## Testing and evaluation
 
-The 211 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
+The 219 tests need no network and no keys. The Anthropic and Ollama adapters run against a fake
 SDK client and `httpx.MockTransport`, and the reranker against a fake encoder, so CI checks
 request shape, refusal handling and error mapping offline. On Python 3.12 and 3.13, CI runs
 `ruff format --check`, `ruff check`, `mypy --strict`, pytest with coverage (98% of the
@@ -133,9 +133,11 @@ gh workflow run score-claude.yml -f model=<model id>      # blank uses the defau
 
 It runs `docqa eval --retriever hybrid` with `DOCQA_GENERATOR=anthropic` on the chosen set,
 writes the summary table to the run's summary page, and uploads the per-question report as
-the `claude-report-<set>` artifact. It reports and never gates. The service refuses some
-questions before calling a generator (section 3), so 30 of the 37 golden questions reach
-Claude; the 7 the corpus cannot answer are refused first.
+the `claude-report-<set>` artifact. It also prints each answerable question's answer to the
+run log as one JSON line, so the answers can be read without downloading the artifact. It
+reports and never gates. The service refuses some questions before calling a generator
+(section 3), so 30 of the 37 golden questions reach Claude; the 7 the corpus cannot answer
+are refused first.
 
 Results from the first run, on December 12, 2026 (golden set, hybrid retriever, the default
 model in `config.py` at commit `208393c`), next to the extractive baseline (section 2's hybrid
@@ -217,19 +219,27 @@ recall gives credit the grade does not:
 | `zen-errors` | 1 | partially correct | drops "unless explicitly silenced" |
 | `match-wildcard` | 1 | partially correct | leaves out that it binds no name |
 
-So on these answers keyword recall flatters the extractive generator. Claude's answers
-paraphrase more, which is where keyword matching should miss in the other direction.
+So on these answers keyword recall flatters the extractive generator. The expectation was
+that Claude's answers, which paraphrase more, would make keyword matching miss in the other
+direction; the section after this one tests that.
 
 `docqa judge-check` asks the judge to grade the same 30 answers and reports how often it
 gives the same label, how often it agrees on the coarser correct-or-not split, the
-confusion matrix and every disagreement:
+confusion matrix and every disagreement. It also scores keyword recall on the same answers,
+counting an answer as correct when it contains every expected keyword, and lists the answers
+where that call differs from the grade, so the two can be compared on one split. Keyword
+recall costs nothing and is counted over the cases the judge graded, so both share a
+denominator:
 
 ```bash
 uv run docqa judge-check --judge anthropic --json judge-check.json   # 30 paid API calls
+uv run docqa judge-check --judge anthropic --graded data/eval/judge_check_claude.jsonl  # 29
 ```
 
 The `judge-check` workflow (`.github/workflows/judge-check.yml`) runs the same command by
-hand from the Actions tab with the `ANTHROPIC_API_KEY` secret, like `score-claude`.
+hand from the Actions tab with the `ANTHROPIC_API_KEY` secret, like `score-claude`. Its
+`graded` input picks the file: `judge_check` for these 30 extractive answers, or
+`judge_check_claude` for Claude's answers (below).
 
 First run, on December 21, 2026 (`claude-sonnet-5-5`, commit `c2ca16b`): the judge graded
 all 30 answers with no failed calls, gave the same label on 29 of 30 (0.967), and made the
@@ -251,9 +261,54 @@ Read this as a check that the judge is not far off, not as proof that it is clos
 answers is a small sample, and most of them are easy calls: nearly all of the 18 correct
 ones quote the fact outright, and several of the incorrect ones are about something else
 entirely. The grades and the judge also both come from AI models, so a shared blind spot
-would not show up as disagreement.
-The judge has not yet graded answers that paraphrase, such as Claude's, which is where it
-would replace keyword recall.
+would not show up as disagreement. On the correct-or-not split, keyword recall agrees with
+the grades on 26 of the 30 answers (0.867); its four misses are the over-credits in the
+table above.
+
+#### Checking the judge on Claude's answers
+
+Keyword recall should go wrong the other way on answers that put the fact in new words. To
+test that, `data/eval/judge_check_claude.jsonl` holds the answers the Claude generator gave
+to the same golden questions on December 26, 2026 (`score-claude` on commit `591fda5`,
+hybrid retriever, `claude-opus-5-5`, the default in `config.py`), graded the same way. Claude
+refused `generics-builtin`, so the file has the other 29. Refusing an answerable question
+is already scored 0 by keyword recall and the judge alike, so it tells us nothing about
+either. The grades were again drafted with an AI assistant against the references, and no
+person has read them yet.
+
+The grades: 28 correct, 1 partially correct (`pep8-none-compare`, which says `None` is
+compared with `is` only for pattern matching and that the passages give no general rule).
+
+`judge-check` on that file, December 26, 2026 (`claude-sonnet-5-5`, commit `3e8367d`), next
+to keyword recall on the same 29 answers:
+
+| measure | judge | keyword recall |
+|---|---|---|
+| same call on correct or not as the grades | 28 of 29 (0.966) | 28 of 29 (0.966) |
+| same label as the grades | 28 of 29 (0.966) | n/a |
+| mean score (grades: 0.983) | 0.966 | 0.931 |
+
+The judge graded all 29 with no failed calls. The judge and keyword recall disagree with
+the grades on the same answer, `walrus-form`. Claude named the `:=` operator and gave
+`(total := total + tax)` as an example, but never wrote the general `NAME := expr` form the
+reference gives. Keyword recall scored it 0 because the keyword is that exact string. The
+judge gave half credit, with the reason that the form "is only implied". The grade says
+correct, and it was a close call when it was written, so I would not count this as the
+judge being wrong.
+
+So this run does not show the judge beating keyword recall on paraphrased answers. They tie.
+The reason is the answers more than the judge: Claude's answers on this set mostly reuse the
+PEPs' own wording ("limiting all lines to a maximum of 79 characters", "always succeeds and
+binds no name"), so the keywords are there, and only one answer moved far enough from the
+source to lose its keyword. (`pep8-none-compare` also scores 0 keyword recall, but because
+it leaves out `is not`, not because it rewords it.) Nearly every answer is also correct, so
+this set cannot show whether the judge catches a wrong paraphrase, only whether it
+under-credits right ones, which it did not except on the close call. The judge's higher mean
+comes from two answers where it gives half credit and keyword recall gives zero:
+`walrus-form` (graded correct) and `pep8-none-compare` (graded partially correct, which the
+judge matched exactly). That is a gap of one full point across 29 answers. A fair test of
+the judge on paraphrase would need answers written to avoid the source's wording, including
+some that get the fact wrong.
 
 ## Running it
 
