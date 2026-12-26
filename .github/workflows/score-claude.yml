@@ -67,6 +67,16 @@ jobs:
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "Model: \`${model}\`, commit \`${GITHUB_SHA::7}\`" >> "$GITHUB_STEP_SUMMARY"
 
+      # The artifact holds the same answers; printing them as well lets someone read them
+      # from the run log, for example to grade them for docqa judge-check.
+      - name: Print the answers
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          if [ -f claude-report.json ]; then
+            jq -c '.[0].results[] | select(.answerable) | {id, abstained, answer}' claude-report.json
+          fi
+
       - name: Upload the per-question report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
