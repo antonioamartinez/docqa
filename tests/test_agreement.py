@@ -152,18 +152,18 @@ async def test_agreement_scores_keyword_recall_on_the_same_answers():
         GradedAnswer(id="c", answer="just x", label="correct"),  # keywords under-credit
         GradedAnswer(id="d", answer="none", label="partially_correct"),  # agree: not correct
     ]
-    # The judge fails on d; keyword recall still counts it.
+    # The judge fails on d, so d drops out of the keyword numbers too.
     judge = ScriptedJudge({"qa": "correct", "qb": "incorrect", "qc": "correct", "qd": None})
     report = await check_agreement(judge, graded, cases)
 
     assert [r.keyword_recall for r in report.rows] == [1.0, 1.0, 0.5, 0.0]
-    assert report.keyword_score == 0.625
-    assert report.keyword_correct_or_not == 0.5
+    assert report.keyword_score == round(2.5 / 3, 4)
+    assert report.keyword_correct_or_not == round(1 / 3, 4)
     assert [r.id for r in report.keyword_disagreements] == ["b", "c"]
     assert report.correct_or_not == 1.0
 
     text = render_agreement(report)
-    assert "| keyword recall: same call on correct or not | 0.500 |" in text
+    assert "| keyword recall: same call on correct or not | 0.333 |" in text
     assert "c: graded correct, keyword recall 0.50" in text
 
 

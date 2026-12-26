@@ -133,8 +133,8 @@ gh workflow run score-claude.yml -f model=<model id>      # blank uses the defau
 
 It runs `docqa eval --retriever hybrid` with `DOCQA_GENERATOR=anthropic` on the chosen set,
 writes the summary table to the run's summary page, and uploads the per-question report as
-the `claude-report-<set>` artifact. It also prints each answerable question's answer to the
-run log as one JSON line, so the answers can be read without downloading the artifact. It reports and never gates. The service refuses some
+the `claude-report-<set>` artifact. It also prints each answerable question's answer to
+the run log as one JSON line, so the answers can be read without downloading the artifact. It reports and never gates. The service refuses some
 questions before calling a generator (section 3), so 30 of the 37 golden questions reach
 Claude; the 7 the corpus cannot answer are refused first.
 
@@ -218,18 +218,21 @@ recall gives credit the grade does not:
 | `zen-errors` | 1 | partially correct | drops "unless explicitly silenced" |
 | `match-wildcard` | 1 | partially correct | leaves out that it binds no name |
 
-So on these answers keyword recall flatters the extractive generator. Claude's answers
-paraphrase more, which is where keyword matching should miss in the other direction.
+So on these answers keyword recall flatters the extractive generator. The expectation was
+that Claude's answers, which paraphrase more, would make keyword matching miss in the other
+direction; the section after this one tests that.
 
 `docqa judge-check` asks the judge to grade the same 30 answers and reports how often it
 gives the same label, how often it agrees on the coarser correct-or-not split, the
 confusion matrix and every disagreement. It also scores keyword recall on the same answers,
 counting an answer as correct when it contains every expected keyword, and lists the answers
-where that call differs from the grade, so the two can be compared on one split at no extra
-cost:
+where that call differs from the grade, so the two can be compared on one split. Keyword
+recall costs nothing and is counted over the cases the judge graded, so both share a
+denominator:
 
 ```bash
 uv run docqa judge-check --judge anthropic --json judge-check.json   # 30 paid API calls
+uv run docqa judge-check --judge anthropic --graded data/eval/judge_check_claude.jsonl  # 29
 ```
 
 The `judge-check` workflow (`.github/workflows/judge-check.yml`) runs the same command by
@@ -296,12 +299,13 @@ So this run does not show the judge beating keyword recall on paraphrased answer
 The reason is the answers more than the judge: Claude's answers on this set mostly reuse the
 PEPs' own wording ("limiting all lines to a maximum of 79 characters", "always succeeds and
 binds no name"), so the keywords are there, and only one answer moved far enough from the
-source to lose its keyword. Nearly every answer is also correct, so this set cannot show
+source to lose its keyword. (`pep8-none-compare` also scores 0 keyword recall, but because
+it leaves out `is not`, not because it rewords it.) Nearly every answer is also correct, so this set cannot show
 whether the judge catches a wrong paraphrase, only whether it under-credits right ones,
-which it did not except on the close call. The difference from keyword recall shows in the
-scores: the judge's half credit on `walrus-form` is nearer the grade than keyword recall's
-zero, which is why its mean is higher. With one disagreement each, that difference is one
-answer. A fair test of the judge on paraphrase would need answers written to avoid the
+which it did not except on the close call. The judge's higher mean comes from two answers
+where it gives half credit and keyword recall gives zero: `walrus-form` (graded correct)
+and `pep8-none-compare` (graded partially correct, which the judge matched exactly). That is
+a gap of one full point across 29 answers. A fair test of the judge on paraphrase would need answers written to avoid the
 source's wording, including some that get the fact wrong.
 
 ## Running it

@@ -41,6 +41,7 @@ class AgreementRow(BaseModel):
 
     @property
     def keywords_say_correct(self) -> bool:
+        # A case with no expected keywords has recall 1.0, so it counts as correct here.
         return self.keyword_recall == 1.0
 
 
@@ -53,7 +54,8 @@ class AgreementReport(BaseModel):
     correct_or_not: float | None
     graded_score: float | None
     judge_score: float | None
-    # Keyword recall on the same answers, over every graded answer (it never fails).
+    # Keyword recall on the same answers, over the cases the judge graded, so both columns
+    # share a denominator.
     keyword_score: float | None
     keyword_correct_or_not: float | None
     # counts[grade][judge], over cases the judge graded
@@ -66,7 +68,11 @@ class AgreementReport(BaseModel):
 
     @property
     def keyword_disagreements(self) -> list[AgreementRow]:
-        return [r for r in self.rows if r.keywords_say_correct != (r.grade == "correct")]
+        return [
+            r
+            for r in self.rows
+            if r.judge is not None and r.keywords_say_correct != (r.grade == "correct")
+        ]
 
 
 _GRADED = TypeAdapter(list[GradedAnswer])
@@ -139,9 +145,9 @@ async def check_agreement(
         correct_or_not=_mean(coarse),
         graded_score=_mean([SCORES[r.grade] for r in judged]),
         judge_score=_mean([SCORES[r.judge] for r in judged if r.judge is not None]),
-        keyword_score=_mean([r.keyword_recall for r in rows]),
+        keyword_score=_mean([r.keyword_recall for r in judged]),
         keyword_correct_or_not=_mean(
-            [float(r.keywords_say_correct == (r.grade == "correct")) for r in rows]
+            [float(r.keywords_say_correct == (r.grade == "correct")) for r in judged]
         ),
         confusion=confusion,
         rows=rows,
